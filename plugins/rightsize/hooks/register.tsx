@@ -1,3 +1,4 @@
+import { atom, read, update } from 'claude-code'
 import type { AgentSpawnInput, ConfigSetResult, EngineInterface, PromptSubmitInput, Register, Timer } from 'claude-code'
 import type {
   RightsizeBand as Band,
@@ -147,6 +148,7 @@ import { LIFE_DAYS, LIFE_HEADER, LIFE_NO, LIFE_YES, PROBE_RESPONSES, type Provid
 import { type TrimSavings, isTrim, readTrimSavings } from './trim'
 import { TIP_FILL, TIP_NEXT, TIP_HIDE, TIP_START, TIP_STEPS, TIP_STILL_SONNET, TIP_WHY, TIP_WHY_ID, type TipStep, isTipId, tipCommandAt, tipDue, tipText } from './coldtip'
 import { LIMIT_BUTTON, LIMIT_COMPACT, LIMIT_HIDE, LIMIT_MORE, LIMIT_WHY, LIMIT_WHY_ID, effortTag, isLimitId, limitAskText, limitDue, limitText, modelTag, statusLine } from './limit'
+import { FILL_SCENE, type FillMode, fillPercent, fillScene, fillWanted } from './fill'
 import { SIZE_BUTTON, SIZE_COMPACT, SIZE_FRESH, SIZE_FRESH_BUTTON, SIZE_FRESH_COMPACT, SIZE_FRESH_COPY, SIZE_FRESH_COPY_FAILED, SIZE_FRESH_NOT_NOW, SIZE_FRESH_PASTE_BUTTONS, SIZE_FRESH_SAVING, SIZE_HIDE, SIZE_MORE, SIZE_WHY, SIZE_WHY_FRESH, SIZE_WHY_ID, isSizeId, sizeFreshNotWritten, sizeFreshNotice, sizeFreshPaste, sizeStep, sizeText } from './size'
 import { COMPACT_TEXT, INIT_HINT_MIN, NO_FRESH_HANDOFF, WRAP_HEADROOM, WRAP_TURNS, initHintText, installHintDue, installHintText, isWhatsnext, isWrapUp, noteCost } from './whatsnext'
 import { ME, REPOS, SHARED_PATH, askText, blockedByClaim, parseShared, readStarCheck, reposToAsk, type Shared } from './star'
@@ -455,6 +457,8 @@ let outputAdvice = true
 /** The hide rows in /config: each item shows only while its row is on. Their hide buttons write the row as off. */
 let coldTipOn = true
 let sizeWarningOn = true
+/** The Context fill row: whether the window's backdrop rises with the context (fill.ts). */
+let fillMode: FillMode = 'auto'
 let limitAdviceOn = true
 let tipsOn = true
 /** What a helper does at 80% of its spend limit while it is making progress (the Long helpers row). */
@@ -1629,6 +1633,7 @@ function writeSetting($: EngineInterface, key: SettingKey, value: string): Promi
     case 'outputAdvice': return $.config.set({ key: 'rightsize.outputAdvice', value: value })
     case 'coldTip': return $.config.set({ key: 'rightsize.coldTip', value: value })
     case 'sizeWarning': return $.config.set({ key: 'rightsize.sizeWarning', value: value })
+    case 'contextFill': return $.config.set({ key: 'rightsize.contextFill', value: value })
     case 'limitAdvice': return $.config.set({ key: 'rightsize.limitAdvice', value: value })
     case 'tips': return $.config.set({ key: 'rightsize.tips', value: value })
     case 'idleWarning': return $.config.set({ key: 'rightsize.idleWarning', value: value })
@@ -4096,6 +4101,45 @@ async function restoreLifeProbe($: EngineInterface) {
     else await $.store.set(LIFE_PROBE, null).catch(() => undefined)
   } catch {
     // Not checked this session.
+  }
+}
+
+// ---- Context fill ----------------------------------------------------------------------------------------------------
+// A gray layer rises from the bottom of the window as the context fills (desktop and mobile apps; the terminal draws no
+// backdrop). After each main turn the fill percent is stored in an atom, which redraws the Backdrop hook below. `$.theme.set`
+// names the whole theme, so rightsize sets only the backdrop, and in auto never sets it over another plugin's backdrop.
+
+const CONTEXT_FILL = atom({ plugin: 'rightsize', key: 'contextFill' } as const, 0)
+/** Who set the backdrop, as the Backdrop hook last saw it; undefined while none was drawn. */
+let backdropOwner: string | undefined
+/** True when a surface said it draws no theme (the terminal): not asked again this session. */
+let fillUnavailable = false
+
+async function fillCheck($: EngineInterface): Promise<void> {
+  try {
+    if (fillMode === 'off') {
+      if (backdropOwner === 'rightsize') {
+        await $.theme.clear()
+        backdropOwner = undefined
+      }
+      return
+    }
+    if (fillUnavailable) return
+    const ctx = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context
+    const percent = fillPercent(ctx?.tokens, ctx?.window) ?? 0
+    await update($, CONTEXT_FILL, () => percent)
+    if (backdropOwner === 'rightsize' || !fillWanted(fillMode, backdropOwner)) return
+    const set = await $.theme.set({ backdrop: { scene: FILL_SCENE } })
+    if (set.isDrawn) {
+      backdropOwner = 'rightsize'
+      await log($, `context fill: backdrop set at ${percent}%`)
+    } else {
+      fillUnavailable = true
+      await log($, `context fill: not drawn (${set.reason})`)
+    }
+  } catch (err) {
+    // A backdrop must never hold up a turn.
+    await log($, `context fill failed: ${err instanceof Error ? err.message : String(err)}`).catch(() => undefined)
   }
 }
 
@@ -7087,6 +7131,9 @@ function applyOption(key: SettingKey) {
     case 'sizeWarning':
       sizeWarningOn = v !== 'off'
       return
+    case 'contextFill':
+      fillMode = v === 'on' || v === 'off' ? v : 'auto'
+      return
     case 'limitAdvice':
       limitAdviceOn = v !== 'off'
       return
@@ -7478,6 +7525,7 @@ export const register: Register = (on, options) => {
     yours = afterSet(yours, e.key, result.value, e.origin)
     if (yours.has(key)) await forgetReset($, key)
     applyOption(key)
+    if (key === 'contextFill') await fillCheck($)
     if (key === 'mode') await watchTransition($)
     await followRow($, key, result.value)
     await bumpMenu($)
@@ -7537,6 +7585,9 @@ export const register: Register = (on, options) => {
     pending = []
     active = null
     completed.clear()
+    backdropOwner = undefined
+    fillUnavailable = false
+    await fillCheck($)
     await $.state.set({ plugin: 'rightsize', key: 'task' }, null).catch(() => undefined)
     await $.state.set(RETRIES, null).catch(() => undefined)
     watches.clear()
@@ -8669,6 +8720,14 @@ export const register: Register = (on, options) => {
     )
   })
 
+  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+    if (e.surface !== 'desktop' && e.surface !== 'mobile') return next(e)
+    backdropOwner = e.props.plugin
+    if (e.props.plugin !== 'rightsize' || e.props.scene !== FILL_SCENE) return next(e)
+    const { Svg } = $.ui.resolve(e)
+    return <Svg source={fillScene(await read($, CONTEXT_FILL))} alt="A gray layer rising from the bottom as the context fills" />
+  })
+
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     const sized = e.agentId === undefined ? undefined : resizedRuns.get(e.agentId)
@@ -8699,6 +8758,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && !e.isAborted) await coldCheck($).catch(err => log($, `before the cache goes cold failed: ${err instanceof Error ? err.message : String(err)}`))
     if (e.agentId === undefined && !e.isAborted) await limitCheck($)
     if (e.agentId === undefined && !e.isAborted) await sizeCheck($)
+    if (e.agentId === undefined) await fillCheck($)
     if (e.agentId === undefined && !e.isAborted) await watchRows($)
     if (e.agentId === undefined && !e.isAborted) await tipCheck($).catch(() => undefined)
     if (e.agentId === undefined && !e.isAborted) await outputCheck($)

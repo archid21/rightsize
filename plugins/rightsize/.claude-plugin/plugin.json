@@ -341,6 +341,17 @@
         "off"
       ]
     },
+    "contextFill": {
+      "type": "string",
+      "title": "Advanced · Context fill",
+      "description": "In the desktop and mobile apps, a gray layer rises from the bottom of the window as the context fills, like water in a glass, and gets darker (lighter in dark mode) as it does. auto: on, unless another plugin already draws the window's backdrop. on: always draws it, replacing another plugin's backdrop. off: never. The terminal draws no backdrop.",
+      "default": "auto",
+      "options": [
+        "auto",
+        "on",
+        "off"
+      ]
+    },
     "limitAdvice": {
       "type": "string",
       "title": "Advanced · Usage-limit advice",

@@ -247,6 +247,9 @@ export function engine(reg: LooseOn & LooseStep & Parameters<TestBody>[1], start
     liveModel: undefined as string | undefined,
     /** The input tokens of the live window's last response, as $.session.usage() reports; undefined: none yet. */
     contextTokens: undefined as number | undefined,
+    /** What $.theme.set was given, in order; and what it answers (false: a surface that draws no theme). */
+    themeSets: [] as unknown[],
+    themeDrawn: true,
     /** The window $.session.usage() reports for the session; undefined: none reported. */
     contextWindow: 200_000 as number | undefined,
     /** Rating replies to give before `rating`, in order; a reply starting with "timeout" is a timed-out call, one starting with "unavailable" a refused one. */
@@ -387,6 +390,14 @@ export function engine(reg: LooseOn & LooseStep & Parameters<TestBody>[1], start
   })
   reg('session.id', async () => ({ value: h.sessionId }) as never)
   reg('session.model', async () => ({ value: h.liveModel ?? h.model }) as never)
+  reg('theme.set', async ($, e) => {
+    h.themeSets.push(e)
+    return { value: h.themeDrawn ? { isDrawn: true, requestId: 'theme-1' } : { isDrawn: false, reason: 'this surface draws no theme' } } as never
+  })
+  reg('theme.clear', async () => {
+    h.themeSets.push(null)
+    return { value: { isDrawn: true, requestId: 'theme-0' } } as never
+  })
   reg('session.usage', async ($, e) => {
     const breakdown = (e as { breakdown?: string }).breakdown && h.breakdown ? { breakdown: h.breakdown } : {}
     return { value: { startedAt: 0, context: { ...(h.contextWindow === undefined ? {} : { window: h.contextWindow }), ...(h.contextTokens === undefined ? {} : { tokens: h.contextTokens }), ...breakdown }, rateLimits: h.rateLimits, ...(h.ledger === undefined ? {} : { cost: { usd: h.ledger } }) } } as never

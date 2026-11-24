@@ -430,6 +430,18 @@ for (const surface of ['desktop', 'terminal'] as const) {
       def: true,
     },
     {
+      key: 'contextFill',
+      value: 'off',
+      start: { ...OPUS, stored: { ...NO_COLD } },
+      setup: h => void (h.contextTokens = 120_000),
+      see: async c => {
+        await c.d.start(c.surface)
+        return c.h.themeSets.at(-1) != null
+      },
+      set: false,
+      def: true,
+    },
+    {
       key: 'limitAdvice',
       value: 'off',
       start: { ...OPUS, effort: 'low', stored: { ...NO_COLD } },

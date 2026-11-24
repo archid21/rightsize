@@ -113,6 +113,8 @@ declare module 'claude-code' {
       choices: RightsizeChoices
       /** The band above the prompt; null when there is nothing to show or it was closed. */
       band: RightsizeBand | null
+      /** Whole percent of the context window in use (0: unknown); the Context fill backdrop redraws when it changes. */
+      contextFill: number
       /** When the band shows. */
       bandMode: RightsizeBandMode
       /** True when the band is folded to one line (the ▾ / ▴ button). Kept in the plugin's store too, so a later session starts the same way; false by default. */

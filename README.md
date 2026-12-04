@@ -15,7 +15,7 @@ claude plugin marketplace add archid21/rightsize
 claude plugin install rightsize@archid21 --scope user
 ```
 
-Works with a Claude subscription (Pro, Max, Ultra) or an API key · MIT license · **New in 0.16.3:** one Changes setting (Auto or Ask) with Redo buttons, a band that folds, compacts counted in Total saved, and more `/rightsize optimize` suggestions ([changelog](CHANGELOG.md)).
+Works with a Claude subscription (Pro, Max, Ultra) or an API key · MIT license · **New in 0.17:** learn from your past chats, a Cache row with the cost of replying now, a Why? menu on every change, a three-part `/rightsize report` (results, where it went, what to change), and a task cost line ([changelog](CHANGELOG.md)).
 
 ## Contents
 

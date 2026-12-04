@@ -275,6 +275,13 @@ An "ask" answer opens its own timed dialog (it waits 30 seconds); every other an
 - Default: on
 - on: when a chat first reaches 40, 50, 60, 70, 80 or 90% of the context window, the band says so with Compact now. off: the warning never shows. Its **Don't show again** button sets this row to off. A hide from an older release moves to this row once, at the next start.
 
+### Context fill
+
+- Key: `contextFill`
+- Options: auto · on · off
+- Default: auto
+- In the desktop and mobile apps, a gray layer rises from the bottom of the window as the context fills, and gets darker (lighter in dark mode) as it does. auto: on, unless another plugin already draws the window's backdrop. on: always draws it, replacing another plugin's backdrop. off: never. The terminal draws no backdrop.
+
 ### Usage-limit advice
 
 - Key: `limitAdvice`

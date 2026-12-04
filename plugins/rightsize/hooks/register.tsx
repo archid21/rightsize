@@ -1,4 +1,4 @@
-import { atom, read, update } from 'claude-code'
+
 import type { AgentSpawnInput, ConfigSetResult, EngineInterface, PromptSubmitInput, Register, Timer } from 'claude-code'
 import type {
   RightsizeBand as Band,
@@ -4219,7 +4219,6 @@ async function restoreLifeProbe($: EngineInterface) {
 // backdrop). After each main turn the fill percent is stored in an atom, which redraws the Backdrop hook below. `$.theme.set`
 // names the whole theme, so rightsize sets only the backdrop, and in auto never sets it over another plugin's backdrop.
 
-const CONTEXT_FILL = atom({ plugin: 'rightsize', key: 'contextFill' } as const, 0)
 /** Who set the backdrop, as the Backdrop hook last saw it; undefined while none was drawn. */
 let backdropOwner: string | undefined
 /** True when a surface said it draws no theme (the terminal): not asked again this session. */
@@ -4237,7 +4236,7 @@ async function fillCheck($: EngineInterface): Promise<void> {
     if (fillUnavailable) return
     const ctx = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context
     const percent = fillPercent(ctx?.tokens, contextBase(ctx?.window, ctx?.breakdown?.autoCompactThreshold)) ?? 0
-    await update($, CONTEXT_FILL, () => percent)
+    await $.state.set({ plugin: 'rightsize', key: 'contextFill' } as const, percent).catch(() => undefined)
     if (backdropOwner === 'rightsize' || !fillWanted(fillMode, backdropOwner)) return
     const set = await $.theme.set({ backdrop: { scene: FILL_SCENE } })
     if (set.isDrawn) {
@@ -5013,18 +5012,18 @@ async function askKeepWarm($: EngineInterface, turn: ColdTurn) {
   const now = await $.clock.now()
   const rates = billing === 'subscription' ? await windowPerDollar($) : undefined
   const tag = (d: number) => (billing === 'subscription' && rates ? bandShareText(shareOf(d, rates)) : costTag(d, billing === 'subscription', rates))
-  const choices = keepWarmChoices({ ttl: cacheTtl, endedAt: turn.endedAt, cold: turn.cold, ping: pingCost(prices[turn.tier], turn.context), startMinutes: usualStart(runLog, now).minutes, tag })
-  const pick = choices.find(c => c.endsAt !== undefined && c.cost !== undefined)
-  if (!pick || pick.endsAt === undefined || pick.cost === undefined) {
+  const offered = keepWarmChoices({ ttl: cacheTtl, endedAt: turn.endedAt, cold: turn.cold, ping: pingCost(prices[turn.tier], turn.context), startMinutes: usualStart(runLog, now).minutes, tag })
+  const picked = offered.find(c => c.endsAt !== undefined && c.cost !== undefined)
+  if (!picked || picked.endsAt === undefined || picked.cost === undefined) {
     await log($, `before the cache goes cold: no question, keeping warm would not pay (${money(turn.cold)} cold)`)
     return
   }
-  turn.ends[pick.id] = pick.endsAt
+  turn.ends[picked.id] = picked.endsAt
   const day = (ms: number) => new Date(ms).toDateString()
-  const until = `${clock12(pick.endsAt)}${day(pick.endsAt) === day(turn.endedAt) ? '' : ' tomorrow'}`
-  const cost = billing === 'subscription' ? tag(pick.cost) : `~${tag(pick.cost)}`
+  const until = `${clock12(picked.endsAt)}${day(picked.endsAt) === day(turn.endedAt) ? '' : ' tomorrow'}`
+  const cost = billing === 'subscription' ? tag(picked.cost) : `~${tag(picked.cost)}`
   const second: ColdButton = turn.whatsnext ? { id: 'handoff', label: KEEP_WARM_NOTE } : { id: 'let-go', label: 'Let it go cold' }
-  const q: Question<string> = { header: KEEP_WARM_HEADER, question: `Keep warm until ${until}? ${cost}`, options: [['Keep warm', pick.id], [second.label, second.id]] }
+  const q: Question<string> = { header: KEEP_WARM_HEADER, question: `Keep warm until ${until}? ${cost}`, options: [['Keep warm', picked.id], [second.label, second.id]] }
   // Always do this only: after three Keep warms in a row. Three noes offer nothing, and the case stays open.
   const offer = (await offerOf($, 'keepWarm')) === 'yes' ? ('yes' as const) : undefined
   const gen = coldGen
@@ -5032,7 +5031,7 @@ async function askKeepWarm($: EngineInterface, turn: ColdTurn) {
   const show = async () => {
     if (coldTurn !== turn || mainBusy || turn.endedAt + cacheTtl <= (await $.clock.now())) return
     const sure = turn.whatsnext ? 'a handoff note is saved before the cache goes cold' : 'nothing changes'
-    if (await bandCanAsk($)) await askBand($, { ...withOffer(q, offer), ifNone: sure }, 'prompt', true, { kind: 'keepWarm', turn, id: pick.id, ...(offer ? { offer } : {}) })
+    if (await bandCanAsk($)) await askBand($, { ...withOffer(q, offer), ifNone: sure }, 'prompt', true, { kind: 'keepWarm', turn, id: picked.id, ...(offer ? { offer } : {}) })
     await log($, `before the cache goes cold: asked to keep warm until ${until} (${cost}); no answer: ${sure}`)
     await armCold($, gen, deadline, () => keepWarmUnanswered($, turn))
   }
@@ -5531,9 +5530,9 @@ async function endPays($: EngineInterface, p: Pays) {
 async function payGate($: EngineInterface, p: Pays) {
   const c = p.c
   const price = prices[c.tier]
-  const summary = summaryNow()
-  const compact = idleCost(price, c.context, summary).compact
-  const summaryCold = coldCost(prices, c.tier, summary)
+  const summaryTokens = summaryNow()
+  const compact = idleCost(price, c.context, summaryTokens).compact
+  const summaryCold = coldCost(prices, c.tier, summaryTokens)
   const expiry = (p.k - 1) * pingEvery(cacheTtl) + cacheTtl
   const g = compactGate({ stretches: p.stretches, atMs: expiry, cold: c.cold, summaryCold, compact })
   const chance = g.early ? `chance of a later return ${pct(g.p)} (starting value, ${p.stretches.length} stretches on record)` : `${pct(g.p)} of ${g.n} stretches still going at the expiry came back later`
@@ -9192,7 +9191,7 @@ export const register: Register = (on, options) => {
     backdropOwner = e.props.plugin
     if (e.props.plugin !== 'rightsize' || e.props.scene !== FILL_SCENE) return next(e)
     const { Svg } = $.ui.resolve(e)
-    return <Svg source={fillScene(await read($, CONTEXT_FILL))} alt="A gray layer rising from the bottom as the context fills" />
+    return <Svg source={fillScene((await $.state.get({ plugin: 'rightsize', key: 'contextFill' } as const).catch(() => undefined))?.value ?? 0)} alt="A gray layer rising from the bottom as the context fills" />
   })
 
   on('turn.complete', async ($, e, next) => {

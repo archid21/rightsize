@@ -156,7 +156,7 @@ import { STORE_KEY as TIPS_KEY, type Tip, type TipsState, nextTip, parseState, t
 import { WELCOMED_KEY, welcomeMarkdown, welcomeText } from './welcome'
 import { rebuildCause, rebuildTokens } from './rebuild'
 import { safeStart } from './spend'
-import { SEED_CAP_USD, SEED_DAYS, SEED_MAX_PROMPTS, SEED_RANGE, type Parsed, type SeedCal, type SeedResult, type SeedTask, buildTasks, joinParsed, learnQuestion, learnedText, parseTranscript, seedCount, seedFrom, withSeed } from './seed'
+import { SEED_CAP_USD, SEED_DAYS, SEED_MAX_PROMPTS, SEED_RANGE, type Parsed, type SeedCal, type SeedResult, type SeedTask, buildTasks, joinParsed, learnLabel, learnQuestion, learnedText, parseTranscript, type LearnPhase, seedCount, seedFrom, withSeed } from './seed'
 import { OPT_CHECK_DAYS, OPT_LEAD, OPT_NONE_TICKED, type OptId, type OptInput, type Suggestion, appliedText, optPeriod, optimize, optimizeRowText, optimizeText, suggestionBody, suggestionHead } from './optimize'
 import { finishCompact, learnedSummary, loggedSummaries, startCompact, stepCompact, type CompactSource, type CompactStop, type CompactTrack } from './compactsave'
 import { COMPACT_GAP_MIN, IDLE_COMPACT_AFTER, PING_PROMPT, clock12, coldBar, idleCompactTimerText, idleCompactDoneText, timerText, coldRowText, ROW_OF, WRAP_UP, addGap, planLength, alwaysText, compactBoundary, compactedText, idleCompactState, breakEvenMs, cacheHeld, clockText, coldPlan, ignoredLately, keepWarmChoices, leadMs, learnedChoice, COLD_MIN, breakEvenPings, netSaving, offerAt, offerCountdown, offerText, pingCost, pingEvery, standingChoice, usualStart, warmEndText, warmPlan, warmReturned, warmingText, IDLE_CAP, IDLE_GAP_MIN, PAYS_MAX, backfillLines, compactGate, paysCheck, paysSend, stretchesOf, PAYS_MIN_STRETCHES, type Stretch } from './warm'
@@ -6644,12 +6644,12 @@ async function learnOffer($: EngineInterface) {
 async function answerLearnRow($: EngineInterface, v: unknown) {
   if (v !== 'learn') return log($, `learn from past chats: ${v === 'later' ? 'not now' : 'dismissed'}; nothing is read or rated, and it is not offered again`)
   await log($, 'learn from past chats: Learn pressed on the row')
-  if ((await startLearn($)) === 'busy') $.ui.toast('rightsize is already learning from past chats; a row says when it is done.')
+  if ((await startLearn($)) === 'busy') $.ui.toast('rightsize is already learning from past chats; the band's top-left label says when it is done.')
 }
 
 /** /rightsize learn: states the cost, asks to confirm, then runs in the background. */
 async function runLearn($: EngineInterface): Promise<string> {
-  const busy = 'rightsize is already learning from past chats; a row says when it is done.'
+  const busy = 'rightsize is already learning from past chats; the band's top-left label says when it is done.'
   if (learning) return busy
   const again = parseSeedStore(await $.store.get(LEARN_SEED).catch(() => undefined)) ? ' It replaces what an earlier run learned.' : ''
   const q: Question<boolean> = {
@@ -6659,7 +6659,18 @@ async function runLearn($: EngineInterface): Promise<string> {
   }
   if ((await pick($, q)) !== true) return 'Nothing was learned.'
   if ((await startLearn($)) === 'busy') return busy
-  return `Learning from your last ${SEED_DAYS} days of chats in the background. It never holds a prompt, and a row says when it is done.`
+  return `Learning from your last ${SEED_DAYS} days of chats in the background. It never holds a prompt; the band's top-left label shows Learning... while it runs and Done when it ends.`
+}
+
+// The band's top-left label carries a run's progress (no row of its own): 'Learning.' to 'Learning...' as prompts are rated, then how it ended.
+const LEARN_PHASE = { plugin: 'rightsize', key: 'learnPhase' } as const
+let learnPhase: LearnPhase | null = null
+/** The ended label has been drawn: the next prompt clears it. */
+let learnPhaseSeen = false
+async function setLearnPhase($: EngineInterface, p: LearnPhase | null) {
+  learnPhase = p
+  learnPhaseSeen = false
+  await $.state.set(LEARN_PHASE, p).catch(() => undefined)
 }
 
 /** Starts a run unless one is going (here, or in another session that worked on it in the last 2 minutes). */
@@ -6671,8 +6682,12 @@ async function startLearn($: EngineInterface): Promise<'started' | 'busy'> {
   learning = true
   const gen = ++learnGen
   await $.store.set(LEARN_LOCK, now).catch(() => undefined)
+  await setLearnPhase($, { at: 'running', tick: 0 })
   void learnRun($, gen)
-    .catch(err => log($, `learn from past chats failed: ${err instanceof Error ? err.message : String(err)}`))
+    .catch(async err => {
+      await log($, `learn from past chats failed: ${err instanceof Error ? err.message : String(err)}`)
+      if (gen === learnGen) await endLearn($, 'stopped', 'Learning stopped; /rightsize learn tries again.')
+    })
     .finally(async () => {
       if (gen !== learnGen) return
       learning = false
@@ -6747,6 +6762,7 @@ async function learnRun($: EngineInterface, gen: number) {
     // The call cost what it cost, whatever came of it: it is rightsize's own cost in the report.
     if (got.overhead > 0) await append($, 'runs.jsonl', JSON.stringify({ at: new Date().toISOString(), kind: 'overhead', session: sessionId, overhead: round(got.overhead), seeded: true }), RUNS_LOG_MAX).catch(() => undefined)
     if (gen !== learnGen) return
+    if (learnPhase?.at === 'running') await setLearnPhase($, { at: 'running', tick: learnPhase.tick + 1 })
     state.rated[t.id] = got.rating ? { t: got.rating.type, m: t.tier, l: t.level, a: round(t.actual), e: round(learnEstimate(got.rating, t)) } : 0
     await $.store.set(LEARN_STATE, state).catch(() => undefined)
     await $.store.set(LEARN_LOCK, await $.clock.now()).catch(() => undefined)
@@ -6785,8 +6801,14 @@ async function learnRun($: EngineInterface, gen: number) {
     text = tasks.length ? 'Could not rate any past prompt; nothing was learned.' : learnedText(0, false)
   }
   await log($, `learn from past chats: done; ${n} prompts seeded, ${money(state.spent)} spent${capped ? ', stopped at the cost limit' : ''}`)
-  if ((await bandCanAsk($)) && !onBand(LEARN_HEADER)) await askBand($, { header: LEARN_HEADER, question: text, options: [['OK', 'ok']] }, 'prompt', true, { kind: 'learned' })
-  else $.ui.toast(text)
+  await log($, `learn from past chats: ${text}`)
+  await endLearn($, n > 0 ? (capped ? 'capped' : 'done') : tasks.length ? 'stopped' : 'none', text)
+}
+
+/** Ends a run's label. With the band off the label never shows, so one toast says it instead. */
+async function endLearn($: EngineInterface, at: 'done' | 'capped' | 'none' | 'stopped', text: string) {
+  await setLearnPhase($, { at })
+  if (!(await bandCanAsk($))) $.ui.toast(text)
 }
 
 async function toggleOpt($: EngineInterface, id: OptId) {
@@ -8199,6 +8221,9 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     await checkOlder($)
+    // The ended label goes at the first prompt after it was drawn (after a mod reload, at the next prompt).
+    const ended = (await $.state.get(LEARN_PHASE).catch(() => undefined))?.value as LearnPhase | null | undefined
+    if (ended && ended.at !== 'running' && (learnPhaseSeen || learnPhase === null)) await setLearnPhase($, null)
     if (!off && coldTip && fromPerson(e)) await coldTipSubmitted($, e.text)
     // rightsize's own prompt (the handoff's "wrap up"): not rated, and it does not count as the person coming back.
     if (coldPrompt !== null && e.text.trim() === coldPrompt) {
@@ -8848,12 +8873,15 @@ export const register: Register = (on, options) => {
     const mode = (await $.state.get(BAND_MODE).catch(() => undefined))?.value ?? bandMode
     const band = (await $.state.get(BAND).catch(() => undefined))?.value
     const shown = bandRows(band, mode)
+    const phase = (await $.state.get(LEARN_PHASE).catch(() => undefined))?.value as LearnPhase | null | undefined
+    const name = phase ? `rightsize · ${learnLabel(phase)}` : 'rightsize'
     // Folded: one line. A question that holds the prompt shows unfolded, whatever the stored fold says.
     const folded = (await $.state.get(BAND_FOLDED).catch(() => undefined))?.value === true && !question?.blocks
     // A tip: on its own row, never while a turn runs, and only when the band says nothing else that matters.
     const shownTipNow = (await $.state.get(TIP).catch(() => undefined))?.value as ShownTip | null | undefined
     const tip = shownTipNow && mode !== 'off' && !e.props.isWorking && !question && !(shown.cold && !timerIsOn(band)) && !(shown.route && band?.acted) ? tipById(shownTipNow.id) : undefined
     if (!shown.route && !shown.cold && !question && !tip) return next(e)
+    if (phase && phase.at !== 'running') learnPhaseSeen = true
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     type Row = { key: string; label: string; text: string; line2?: string; buttons: ReturnType<typeof Button>[]; note?: string; link?: { label: string; href: string }; tone?: Band['coldTone'] }
     const rows: Row[] = []
@@ -8984,7 +9012,7 @@ export const register: Register = (on, options) => {
       const kind = KIND_LOOK[question?.kind ?? 'setting']
       return (
         <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
-          <Text dimColor>rightsize ·</Text>
+          <Text dimColor>{`${name} ·`}</Text>
           {question && q ? (
             <Box key="marker" flexDirection="row" flexShrink={0}>
               <Text color={kind.color}>{dotLit ? '●' : ' '}</Text>
@@ -9003,7 +9031,7 @@ export const register: Register = (on, options) => {
     const drawRow = (r: Row) => (
       <Box key={r.key} flexDirection="row" columnGap={1}>
         <Box flexShrink={0} {...(single ? {} : { width })}>
-          <Text dimColor>{single ? `rightsize · ${r.label}` : r.label}</Text>
+          <Text dimColor>{single ? `${name} · ${r.label}` : r.label}</Text>
         </Box>
         <Box flexDirection="column" flexShrink={1}>
           <Box flexDirection="row" flexWrap="wrap" columnGap={1}>
@@ -9021,7 +9049,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column" rowGap="xs">
         {single ? null : (
           <Box key="head" flexDirection="row" justifyContent="space-between">
-            <Text dimColor>rightsize</Text>
+            <Text dimColor>{name}</Text>
             <Box flexDirection="row" columnGap={1}>
               {ends}
             </Box>

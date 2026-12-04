@@ -232,3 +232,12 @@ export function learnedText(n: number, capped: boolean): string {
   if (n <= 0) return 'Found no past prompts to learn from.'
   return `Learned from ${n} past prompt${n === 1 ? '' : 's'}${capped ? ' (stopped at the cost limit)' : ''} · estimates now start from your own work.`
 }
+
+/** Where a learn run stands, for the band's top-left label. `tick` counts rated prompts. */
+export type LearnPhase = { at: 'running'; tick: number } | { at: 'done' | 'capped' | 'none' | 'stopped' }
+
+/** The band label's learning part: the dots move with each rated prompt, so dots that stop mean the run stopped. */
+export function learnLabel(p: LearnPhase): string {
+  if (p.at === 'running') return `Learning${'.'.repeat((p.tick % 3) + 1)}`
+  return `Learning... ${{ done: 'Done', capped: 'Done (cost limit)', none: 'Nothing found', stopped: 'Stopped' }[p.at]}`
+}

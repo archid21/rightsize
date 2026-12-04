@@ -1,7 +1,7 @@
 import { type TestBody, expect, test } from 'claude-code/testing'
 import { CAL_STORE, DEFAULT_PRICES, factor, rawMainCost, usageCost } from './cost'
 import { parseRating, ratingSystem } from './rate'
-import { LOG_PATH, NO_ONE, RUNS_FILE, drive, engine, flush, settle } from './testkit'
+import { LOG_PATH, NO_ONE, RUNS_FILE, drive, engine, flush, mount, settle } from './testkit'
 
 // P-95 (ADR 0109): Learn from past chats. One band row offers it once ("Learn from your last 30 days of chats? About $2–6 at API
 // prices."); /rightsize learn runs it any time after a confirm. It reads the last 30 days of transcripts (at most 300 typed prompts,
@@ -67,6 +67,8 @@ const done = async (h: H, until: () => boolean = () => h.store.learnSeed !== und
 const asks = (h: H) => h.asked.filter(a => a.header === HEADER)
 const logOf = (h: H) => h.files[LOG_PATH] ?? ''
 const runLines = (h: H) => (h.files[RUNS_FILE] ?? '').split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>)
+const phases = (h: H) => h.stateWrites.filter(w => w.key === 'learnPhase').map(w => w.value as { at: string; tick?: number } | null)
+const lastPhase = (h: H) => phases(h).at(-1)?.at
 const seedN = (h: H) => (h.store.learnSeed as { n?: number } | undefined)?.n
 const OPTS = { cacheTimer: 'off' }
 const FILES = (n = 3) => ({ [at('s1')]: transcript(some(n)) })
@@ -124,7 +126,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(JSON.stringify(r ?? {})).not.toContain('block')
   })
 
-  test(`Learn runs it: every kept prompt is rated, a seed is stored, and a final row says how many (${surface})`, OFFER_TEST, async ($, on) => {
+  test(`Learn runs it: every kept prompt is rated, a seed is stored, and the band label says Done with no extra row (${surface})`, OFFER_TEST, async ($, on) => {
     const { h, turnEnd } = await begin($, on, { surface, store: UNOFFERED, files: FILES(4) })
     h.answerQueue = { [HEADER]: ['Learn'] }
     await turnEnd()
@@ -132,9 +134,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.ratings).toBe(4)
     expect(h.completions.every(m => m === 'sonnet')).toBe(true)
     expect(seedN(h)).toBe(4)
-    const rows = asks(h)
-    expect(rows.at(-1)?.question).toBe('Learned from 4 past prompts · estimates now start from your own work.')
-    expect(rows.at(-1)?.options).toEqual(['OK'])
+    expect(asks(h).filter(a => a.options.length === 1), 'no done row').toEqual([])
+    const ticks = phases(h).filter(p => p?.at === 'running').map(p => p?.tick)
+    expect(ticks, 'the dots move once per rated prompt').toEqual([0, 1, 2, 3, 4])
+    expect(lastPhase(h)).toBe('done')
+    expect(logOf(h)).toContain('Learned from 4 past prompts')
   })
 
   test(`the offer is not marked and not shown with Band set to Never, so it comes at a later start (${surface})`, { options: { ...OPTS, band: 'off' }, timeoutMs: 30000 }, async ($, on) => {
@@ -234,7 +238,7 @@ test('the $6 cap stops it, counted from the rating calls real usage; the rest is
   const overhead = runLines(h).filter(l => l.kind === 'overhead').reduce((n, l) => n + Number(l.overhead), 0)
   expect(near(overhead, 6)).toBe(true)
   expect(seedN(h)).toBe(3)
-  expect(asks(h).at(-1)?.question).toBe('Learned from 3 past prompts (stopped at the cost limit) · estimates now start from your own work.')
+  expect(lastPhase(h)).toBe('capped')
 })
 
 test('rating calls are logged as overhead, so the report counts them as rightsize\'s cost', T, async ($, on) => {
@@ -258,7 +262,7 @@ test('a prompt whose replies have no usage is skipped and never rated', T, async
   await done(h)
   expect(h.ratings).toBe(2)
   expect(h.ratingPrompts.some(p => p.includes('prompt b'))).toBe(false)
-  expect(asks(h).at(-1)?.question).toBe('Learned from 2 past prompts · estimates now start from your own work.')
+  expect(lastPhase(h)).toBe('done')
 })
 
 test("transcripts from rightsize's own test runs (mods-logs) are skipped", T, async ($, on) => {
@@ -446,8 +450,9 @@ test('no transcripts: it says so and stores nothing', T, async ($, on) => {
   const { h, d } = await begin($, on)
   h.answers = { [HEADER]: 'Learn' }
   await d.command('learn')
-  await done(h, () => asks(h).some(a => a.options.length === 1))
-  expect(asks(h).at(-1)?.question).toBe('Found no past prompts to learn from.')
+  await done(h, () => lastPhase(h) === 'none')
+  expect(lastPhase(h)).toBe('none')
+  expect(asks(h).filter(a => a.options.length === 1), 'no done row').toEqual([])
   expect(h.store.learnSeed ?? null).toBeNull()
   expect(h.ratings).toBe(0)
 })
@@ -480,4 +485,21 @@ test('nothing runs at a normal start when nobody said Learn', T, async ($, on) =
   await settle()
   expect(h.ratings).toBe(0)
   expect(h.store.learnState ?? null).toBeNull()
+})
+
+test('the Done label is drawn top left, stays until a prompt after it was drawn, then the label is plain again', { options: { ...OPTS, band: 'always' }, timeoutMs: 30000 }, async ($, on) => {
+  const { h, d, turnEnd } = await begin($, on, { files: FILES(2) })
+  h.answers = { [HEADER]: 'Learn' }
+  await d.command('learn')
+  await done(h)
+  await d.submit('continue')
+  await turnEnd()
+  expect(lastPhase(h), 'not drawn yet: a prompt does not clear it').toBe('done')
+  const ui = await mount($, 'terminal')
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '')
+  expect(texts.some(t => t.startsWith('rightsize · Learning... Done'))).toBe(true)
+  await ui.unmount()
+  await d.submit('next')
+  await settle()
+  expect(phases(h).at(-1) ?? null).toBeNull()
 })

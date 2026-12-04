@@ -131,6 +131,8 @@ declare module 'claude-code' {
       menu: number
       /** Counts changes in the /rightsize optimize checklist (a tick, an apply): the pane reads it while it draws. */
       optimize: number
+      /** A learn-from-past-chats run's stage, shown in the band's top-left label; null when none shows. */
+      learnPhase: import('../hooks/seed').LearnPhase | null
       /** The tip the band's Tip row shows (ADR 0039), and for the star tip the repos it names; null when none. */
       tip: { id: string; repos?: string[] } | null
     }

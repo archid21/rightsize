@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { DEFAULT_PRICES, usageCost } from './cost'
-import { SEED_DAYS, SEED_GATE, SEED_MAX_PROMPTS, buildTasks, joinParsed, learnedText, learnQuestion, parseTranscript, seedFrom, withSeed, type Parsed } from './seed'
+import { SEED_DAYS, SEED_GATE, SEED_MAX_PROMPTS, buildTasks, joinParsed, learnedText, learnLabel, learnQuestion, parseTranscript, seedFrom, withSeed, type Parsed } from './seed'
 
 // P-95 (ADR 0109): seeding calibration from past chats. The pure parts: what a transcript's typed prompts and tasks are, what a task
 // cost, which ones are left out, and how seeded runs weigh in calibration.
@@ -181,4 +181,15 @@ test('the offer and the final row say what they cost and found', () => {
   expect(learnedText(1, false)).toBe('Learned from 1 past prompt · estimates now start from your own work.')
   expect(learnedText(212, true)).toBe('Learned from 212 past prompts (stopped at the cost limit) · estimates now start from your own work.')
   expect(learnedText(0, false)).toBe('Found no past prompts to learn from.')
+})
+
+test('the band label: dots cycle with each rated prompt while it runs, then it says how it ended', () => {
+  expect(learnLabel({ at: 'running', tick: 0 })).toBe('Learning.')
+  expect(learnLabel({ at: 'running', tick: 1 })).toBe('Learning..')
+  expect(learnLabel({ at: 'running', tick: 2 })).toBe('Learning...')
+  expect(learnLabel({ at: 'running', tick: 3 })).toBe('Learning.')
+  expect(learnLabel({ at: 'done' })).toBe('Learning... Done')
+  expect(learnLabel({ at: 'capped' })).toBe('Learning... Done (cost limit)')
+  expect(learnLabel({ at: 'none' })).toBe('Learning... Nothing found')
+  expect(learnLabel({ at: 'stopped' })).toBe('Learning... Stopped')
 })

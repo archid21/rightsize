@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { CAL_STORE } from './cost'
 import { type Found, DEBUG, FREE_SWITCHES, LOOKUP, REVIEW, SEARCH, bandText, drive, engine, mount, untilAsked } from './testkit'
-import { WHY_MAX, menuWhy, whyFull, whyShort } from './register'
+import { WHY_MAX, fitCacheRow, menuLabel, menuWhy, whyFull, whyShort } from './register'
 
 // P-97 (ADR 0107): when rightsize changed something the Prompt row is two lines. Line 1 says what it did and why, the same before
 // and at the end of the turn; line 2 is the task cost line. Confidence and who decided are in the ⋯ menu's first line.
@@ -225,3 +225,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 }
+
+test('fitCacheRow: drops the now cost first, then the bar; the cold cost and its time stay', () => {
+  const offer = '▰▰▰▰▱ 42m · now ~$0.02 · cold ~$0.63'
+  expect(fitCacheRow(offer, 80)).toBe(offer)
+  expect(fitCacheRow(offer, 30)).toBe('▰▰▰▰▱ 42m · cold ~$0.63')
+  expect(fitCacheRow(offer, 15)).toBe('42m · cold ~$0.63')
+  const timer = '▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.63'
+  expect(fitCacheRow(timer, 30)).toBe('▰▰▰▰▰ cold 7:00p ~$0.63')
+  expect(fitCacheRow(timer, 20)).toBe('cold 7:00p ~$0.63')
+  expect(fitCacheRow('Cold since 2:55p · continue ~2%', 10), 'other rows are left as they are').toBe('Cold since 2:55p · continue ~2%')
+})
+
+test('menuLabel: a cache Why? under a Why? header says what it explains', () => {
+  expect(menuLabel('Why?', true)).toBe('Why this cache tip?')
+  expect(menuLabel('Why?', false)).toBe('Why?')
+  expect(menuLabel('Extend 1hr', true)).toBe('Extend 1hr')
+})

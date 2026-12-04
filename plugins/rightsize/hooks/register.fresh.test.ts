@@ -272,7 +272,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const why = async ($: unknown, h: ReturnType<typeof engine>) => {
     h.logs.length = 0
     // The band carries a rating, so the cache choices sit on the second page of the menu.
-    h.answers = { 'Why?': 'More…', 'More options': 'Why?' }
+    h.answers = { 'Why?': 'More…', 'More options': 'Why this cache tip?' }
     const before = h.asked.length
     const ui = await mount($, surface)
     await ui.press({ key: 'mode' })

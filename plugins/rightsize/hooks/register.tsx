@@ -2719,6 +2719,21 @@ async function chooseBandMode($: EngineInterface) {
 
 type MenuChoice = { rule: string } | { cold: string } | { tip: string } | { cache: true } | { mode: true } | { rate: 'up' | 'down' }
 
+/**
+ * The cache row cut to `room` cells, as the terminal narrows: the cost of replying now goes first, then the bar. The minutes,
+ * the cold time and the cold cost always stay. Rows of other shapes are left as they are.
+ */
+export function fitCacheRow(text: string, room: number) {
+  const len = (t: string) => [...t].length
+  let t = text
+  if (len(t) > room) t = t.replace(/now \S+ · /, '')
+  if (len(t) > room) t = t.replace(/^[▰▱]+ /, '')
+  return t
+}
+
+/** A cache choice's label in the ⋯ menu: under a Why? header, the cache's own Why? says what it explains. */
+export const menuLabel = (label: string, whyHeader: boolean) => (whyHeader && label === 'Why?' ? 'Why this cache tip?' : label)
+
 /** The ⋯ menu's first line, text and not an action: `Why: one function lookup (confidence low, 12 of your tasks, 4% missed; Lowering rule; the default decided). `. Empty when the band has no reason or confidence. */
 export function menuWhy(band: Pick<Band, 'why' | 'sure' | 'rule' | 'decidedBy'>) {
   if (!band.why && !band.sure && !band.decidedBy) return ''
@@ -2743,7 +2758,8 @@ async function bandMenu($: EngineInterface, band: Band) {
   if (band.rate) own.push(['👍 Right call', { rate: 'up' }], ['👎 Wrong call', { rate: 'down' }])
   if (rule) for (const [value, label] of RULES[rule]) if (value !== have) own.push([label, { rule: value }])
   if (band.tip) own.push(['Stop suggesting', { tip: band.tip }])
-  const cache: (readonly [string, MenuChoice])[] = (band.coldMore ?? []).map(c => [c.label, { cold: c.id }])
+  const whyHeader = menuWhy(band) !== ''
+  const cache: (readonly [string, MenuChoice])[] = (band.coldMore ?? []).map(c => [menuLabel(c.label, whyHeader), { cold: c.id }])
   const mode: readonly [string, MenuChoice] = ['When the band shows…', { mode: true }]
   const all = [...own, ...cache, mode]
   const why = menuWhy(band)
@@ -8964,7 +8980,10 @@ export const register: Register = (on, options) => {
     if (band && shown.route) rows.push({ key: 'route', label: 'Prompt', text: band.text, ...(band.line2 ? { line2: band.line2 } : {}), buttons: folded ? [] : numbered(buttons) })
     if (band && shown.cold && band.coldText) {
       const cold = (band.cold ?? []).map(c => ({ key: `cold-${c.id}`, label: c.label, press: () => pressCold($, c.id) }))
-      rows.push({ key: 'cold', label: 'Cache', text: band.coldText, buttons: folded ? [] : numbered(cold), ...(band.coldLink ? { link: band.coldLink } : {}), ...(band.coldTone ? { tone: band.coldTone } : {}) })
+      // Narrow terminals: room is what the label and the buttons leave (each button about its label plus 4 cells).
+      const cols = e.viewport?.columns
+      const room = cols ? cols - 10 - (folded ? 0 : cold.reduce((n, c) => n + [...c.label].length + 4, 0)) : Infinity
+      rows.push({ key: 'cold', label: 'Cache', text: fitCacheRow(band.coldText, room), buttons: folded ? [] : numbered(cold), ...(band.coldLink ? { link: band.coldLink } : {}), ...(band.coldTone ? { tone: band.coldTone } : {}) })
     }
     if (question) {
       const options = question.options.map((label, i) => ({ key: `q-${i}`, label, press: () => answerBand($, question.id, i) }))

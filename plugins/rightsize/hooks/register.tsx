@@ -155,6 +155,7 @@ import { ME, REPOS, SHARED_PATH, askText, blockedByClaim, parseShared, readStarC
 import { STORE_KEY as TIPS_KEY, type Tip, type TipsState, nextTip, parseState, tipById, withSeen } from './tips'
 import { WELCOMED_KEY, welcomeMarkdown, welcomeText } from './welcome'
 import { rebuildCause, rebuildTokens } from './rebuild'
+import { safeStart } from './spend'
 import { OPT_LEAD, OPT_NONE_TICKED, type OptId, type OptInput, type Suggestion, appliedText, optPeriod, optimize, optimizeText, suggestionBody, suggestionHead } from './optimize'
 import { finishCompact, learnedSummary, loggedSummaries, startCompact, stepCompact, type CompactSource, type CompactStop, type CompactTrack } from './compactsave'
 import { COMPACT_GAP_MIN, IDLE_COMPACT_AFTER, PING_PROMPT, clock12, coldBar, idleCompactTimerText, idleCompactDoneText, timerText, coldRowText, ROW_OF, WRAP_UP, addGap, planLength, alwaysText, compactBoundary, compactedText, idleCompactState, breakEvenMs, cacheHeld, clockText, coldPlan, ignoredLately, keepWarmChoices, leadMs, learnedChoice, COLD_MIN, breakEvenPings, netSaving, offerAt, offerCountdown, offerText, pingCost, pingEvery, standingChoice, usualStart, warmEndText, warmPlan, warmReturned, warmingText, IDLE_CAP, IDLE_GAP_MIN, PAYS_MAX, backfillLines, compactGate, paysCheck, paysSend, stretchesOf, PAYS_MIN_STRETCHES, type Stretch } from './warm'
@@ -2856,6 +2857,8 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
       // Typed while another turn was running, and waited for its own.
       ...(run.during !== undefined ? { queued: true } : {}),
       type: r.type,
+      // The first 40 characters of the prompt, secrets and emails removed (P-92, ADR 0104): the report names tasks by it.
+      ...(safeStart(run.text) ? { promptStart: safeStart(run.text) } : {}),
       continues: r.continues === true,
       ...(run.ratedType ? { ratedType: run.ratedType } : {}),
       ...(run.unsure ? { unsure: run.unsure } : {}),
@@ -6371,13 +6374,14 @@ async function lifeInput($: EngineInterface): Promise<OptInput['life']> {
   return { advice, current: lifeNow() }
 }
 
-async function runOptimize($: EngineInterface) {
+/** What /rightsize optimize would suggest now. Reads only; /rightsize report shows it too. */
+async function optimizeResult($: EngineInterface, lines: readonly RunLine[], now: number) {
   const sub = billing === 'subscription'
   const life = await lifeInput($)
   const tier = tierOf(mainModel)
-  const r = optimize({
-    lines: await readRuns($),
-    now: await $.clock.now(),
+  return optimize({
+    lines,
+    now,
     subscription: sub,
     beforeCold: cfg.beforeCold,
     lowerRule: cfg.lowerRule,
@@ -6390,6 +6394,11 @@ async function runOptimize($: EngineInterface) {
     ...(life ? { life } : {}),
     skipped: await readSkipped($),
   })
+}
+
+async function runOptimize($: EngineInterface) {
+  const sub = billing === 'subscription'
+  const r = await optimizeResult($, await readRuns($), await $.clock.now())
   optList = r.suggestions
   optPicked = new Set()
   let pane = false
@@ -7760,8 +7769,10 @@ export const register: Register = (on, options) => {
       // The row's text is the plain report (the terminal, -p, the SDK). Every other surface draws the Markdown form, chosen
       // per surface when the row draws (its CommandOutput hook): $.session.surfaces() here can miss the desktop app.
       const opts = { now, session: sessionId, subscription: billing === 'subscription', start, pause: missBlock, watching, details: arg === 'report details', trimInstalled: await trimInstalled($), ...(typeof window === 'number' && window > 0 ? { contextWindow: window } : {}), ...(trim ? { trim } : {}), changes, calibration: { cal, ...(typeof calAt === 'string' ? { at: calAt } : {}) }, lowering: { misses, pause: missBlock, minTasks, counts }, versions, ...(lifetime ? { lifetime } : {}), ...(measureFrom ? { measureFrom: new Date(measureFrom).toISOString() } : {}) }
-      const text = buildReport(runs, switches, opts)
-      reportMarkdown.set(text, buildReport(runs, switches, { ...opts, markdown: true }))
+      // The suggestions /rightsize optimize would show (P-92): the same function, nothing applied.
+      const shown = await optimizeResult($, runs, now).catch(() => undefined)
+      const text = buildReport(runs, switches, { ...opts, ...(shown ? { optimize: shown } : {}) })
+      reportMarkdown.set(text, buildReport(runs, switches, { ...opts, markdown: true, ...(shown ? { optimize: shown } : {}) }))
       while (reportMarkdown.size > 20) reportMarkdown.delete(reportMarkdown.keys().next().value as string)
       return { text }
     }

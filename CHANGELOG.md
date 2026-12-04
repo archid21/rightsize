@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17 (unreleased)
+
+- **`/rightsize report` shows where the money went.** Right after the saving headline: the last 7 days' cost by type of work, model, and main chat against subagents; spikes (a day at 2x the usual and at least $5, a week at 1.5x); the 5 costliest tasks; and what `/rightsize optimize` would change, each with its 30-day saving. Tasks are named by the first 40 characters of their prompt, which the run log now keeps on your machine with common secrets and emails removed.
+
 ## 0.16.3 (2026-11-23)
 
 - **The Big-turn warning is removed.** The **Big-turn warning** and **Over budget, no answer** rows are gone, with the before-prompt dialog (Run it, Plan first, Lower effort), the during-turn row (Keep going, Finish up), the once-only question after an expensive turn, and the report request drafted after you stop a warned turn. `/rightsize optimize` no longer suggests it. A value an older release stored for either row is ignored and logs no error.

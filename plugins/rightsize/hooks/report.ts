@@ -7,6 +7,8 @@ import type { StartBlock } from './start'
 import type { TrimSavings, TrimSum } from './trim'
 import { checkRows, savingCheck } from './check'
 import { resultRows, results, type ChangeLine } from './results'
+import type { OptResult } from './optimize'
+import { changeText, spikeText, spikes, topText, topTasks, whereItWent, whereText } from './spend'
 
 // /rightsize report: what the mod saved, what it cost to run, and what went
 // wrong, read from its run log. Pure functions, no engine calls.
@@ -98,6 +100,8 @@ export type RunLine = {
   queued?: boolean
   session?: string
   type?: string
+  /** A run line: the first 40 characters of the prompt, whitespace collapsed, common secrets and emails removed (spend.ts safeStart). Absent on older lines, and when nothing but redactions was left. */
+  promptStart?: string
   route?: string
   change?: Change
   /** What the plan suggested; differs from `change` when the person kept their level. */
@@ -1445,7 +1449,7 @@ export function trimRows(trim: TrimSavings | undefined) {
 export function buildReport(
   lines: readonly RunLine[],
   switches: readonly SwitchLine[],
-  opts: { now: number; session: string; subscription: boolean; start?: StartBlock; pause?: number | null; measureFrom?: string; markdown?: boolean; watching?: boolean; lifetime?: Lifetime; details?: boolean; trim?: TrimSavings; changes?: readonly ChangeLine[]; contextWindow?: number; trimInstalled?: boolean; calibration?: { cal: Calibration; at?: string }; lowering?: LoweringState; versions?: Versions },
+  opts: { now: number; session: string; subscription: boolean; start?: StartBlock; pause?: number | null; measureFrom?: string; markdown?: boolean; watching?: boolean; lifetime?: Lifetime; details?: boolean; trim?: TrimSavings; changes?: readonly ChangeLine[]; contextWindow?: number; trimInstalled?: boolean; calibration?: { cal: Calibration; at?: string }; lowering?: LoweringState; versions?: Versions; optimize?: OptResult },
 ) {
   const since = (days: number) => (l: { at: string }) => opts.now - Date.parse(l.at) <= days * DAY
   const month = lines.filter(since(30))
@@ -1473,6 +1477,17 @@ export function buildReport(
   const nothing = thirty.empty
   const out = ['rightsize report · last 30 days', ...(nothing ? [cols[3]?.empty ? 'Nothing rated yet.' : 'Nothing rated in the last 30 days.'] : headline(thirty, sub).flatMap(h => para(h)))]
   if (opts.measureFrom) out.push(`Cost measurement restarted on ${opts.measureFrom.slice(0, 10)}.`)
+  // Where the money went (P-92, ADR 0104): the last 7 days by type, model and who ran it; spikes; the costliest tasks; what optimize would change.
+  const rates = sub ? windowRates(lines, 'five_hour') : undefined
+  const fmt = (usd: number) => costTag(usd, sub, rates)
+  // Long rows wrap under their start in the plain text; the desktop app's code fence keeps them whole.
+  const spend = (t: string, rows: readonly string[]) => (md ? section(t, rows) : ['', t, ...rows.flatMap(r => wrap(r, '  ', '      ', 78))])
+  out.push(
+    ...spend('Where it went (7 days)', whereText(whereItWent(lines, opts.now), fmt)),
+    ...spend('Spikes', spikeText(spikes(lines, opts.now), fmt)),
+    ...spend('Top 5 tasks (7 days)', topText(topTasks(lines, opts.now, 5), fmt)),
+    ...spend('What to change', changeText(opts.optimize, fmt)),
+  )
   // Saving check: prompts rightsize left alone show how far its "staying" prediction is off; the changed prompts are re-priced by it (ADR 0055).
   // The headline is the overall saving over all prompts not overridden; the changed prompts alone are in details.
   const check = checkRows(savingCheck(month), sub)

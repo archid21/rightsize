@@ -9050,11 +9050,16 @@ export const register: Register = (on, options) => {
             {toned(r.text, r.tone)}
             {r.buttons}
             {r.link ? <Text><Link key="link" href={r.link.href} label={r.link.label} /></Text> : null}
-            {single ? ends : null}
           </Box>
           {r.line2 ? <Text key="line2">{r.line2}</Text> : null}
           {r.note ? <Text dimColor>{r.note}</Text> : null}
         </Box>
+        {/* The only row: ▾ ⋯ × on line 1, beside the text; inside the wrapping line a long text pushed them to its last line. */}
+        {single ? (
+          <Box key="ends" flexDirection="row" flexShrink={0} columnGap={1}>
+            {ends}
+          </Box>
+        ) : null}
       </Box>
     )
     return (

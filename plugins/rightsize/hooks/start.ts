@@ -196,7 +196,19 @@ export function startTip(a: Extract<StartAdvice, { kind: 'switch' }>, subscripti
  * The report's STARTING POINT section (in /rightsize report details): a heading, one row per start (name, value), a note,
  * and the suggestion that goes to RECOMMENDATIONS. `fits` is the one line RECOMMENDATIONS shows when the start needs no change.
  */
-export type StartBlock = { head: string; rows: string[][]; note?: string; tip?: string; fits?: string }
+/** A suggested start as a WHAT TO CHANGE entry. */
+export type StartChange = { now: string; to: string; likely: string; evidence: string }
+export type StartBlock = { head: string; rows: string[][]; note?: string; tip?: string; fits?: string; change?: StartChange }
+
+/** The summary's entry for a suggested start: the same facts as startTip, in Now / Proposed / Likely / Evidence. */
+export function startChange(a: Extract<StartAdvice, { kind: 'switch' }>, subscription: boolean): StartChange {
+  const n = a.replays[0]?.prompts ?? 0
+  const likely =
+    a.why === 'quality'
+      ? `fewer hand-offs · ${pct(a.struggled)} needed more than ${startName(a.current)}`
+      : `~${pct(a.saving)} less ${subscription ? 'usage' : 'cost'}${a.upShare > 0 ? ` · ~${pct(a.upShare)} go to a stronger model` : ''}`
+  return { now: startName(a.current), to: startName(a.to), likely, evidence: `Replayed on your last ${n} rated prompts` }
+}
 
 /** The report's block: each start's replayed cost, and the advice. */
 export function startBlock(a: StartAdvice, subscription: boolean, money: (d: number) => string): StartBlock {
@@ -213,6 +225,6 @@ export function startBlock(a: StartAdvice, subscription: boolean, money: (d: num
     return [`${startName(r.start)}${yours}`, `${value}${up}`]
   })
   const head = `${startName(a.current)}, ${n} rated prompts in ${START_WINDOW_DAYS} days`
-  if (a.kind === 'switch') return { head, rows, note: 'Estimated from your log. A different start is suggested under RECOMMENDATIONS.', tip: startTip(a, subscription) }
+  if (a.kind === 'switch') return { head, rows, note: 'Estimated from your log. A different start is suggested under WHAT TO CHANGE.', tip: startTip(a, subscription), change: startChange(a, subscription) }
   return { head, rows, note: 'Estimated from your log. Your start fits: no other start is clearly cheaper without sending more work to a stronger model.', fits: `your start (${startName(a.current)}) fits` }
 }

@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { OptResult } from './optimize'
 import { buildReport, totals, type RunLine } from './report'
+import type { StartBlock } from './start'
 
 // The summary report leads with three blocks: RESULTS, WHERE IT WENT, WHAT TO CHANGE. Everything else is in `details`.
 // Local noon on Thu 2026-12-03, so "days" are the person's local days whatever the machine's zone.
@@ -23,8 +24,8 @@ function month(): RunLine[] {
   ]
 }
 const opt: OptResult = { enough: true, prompts: 40, days: 20, suggestions: [{ id: 'beforeCold', title: 'Before the cache goes cold', from: 'while it pays', to: 'off', now: 'keep warm cost $2.00, saved $1.00  →  net $1.00 more', after: '$0.00 spent, $0.00 saved  →  $1.00 less', basis: 'Measured from your keep-warm requests and the returns they saved.', saving: 1 }] }
-const build = (lines: RunLine[], x: { subscription?: boolean; details?: boolean; markdown?: boolean; optimize?: OptResult } = {}) =>
-  buildReport(lines, [], { now: NOW, session: 's', subscription: x.subscription ?? false, details: x.details === true, markdown: x.markdown === true, ...(x.optimize ? { optimize: x.optimize } : {}) })
+const build = (lines: RunLine[], x: { subscription?: boolean; details?: boolean; markdown?: boolean; optimize?: OptResult; start?: StartBlock } = {}) =>
+  buildReport(lines, [], { now: NOW, session: 's', subscription: x.subscription ?? false, details: x.details === true, markdown: x.markdown === true, ...(x.optimize ? { optimize: x.optimize } : {}), ...(x.start ? { start: x.start } : {}) })
 /** The block starting at `title` (a line that starts with it) up to the next blank line. */
 const block = (text: string, title: string) => {
   const rows = text.split('\n')
@@ -138,4 +139,32 @@ test('details has every section the summary dropped, and the old headline', () =
   expect(did).toContain('WHAT RIGHTSIZE DID (last 30 days)')
   expect(did).not.toContain('WHERE IT WENT')
   expect(did).not.toContain('WHAT TO CHANGE')
+})
+
+const START: StartBlock = { head: 'Opus at high, 120 rated prompts in 30 days', rows: [], tip: 'Starting on Sonnet at medium would have cost ~38% less than Opus at high on your last 120 rated prompts. Switch with /model.', change: { now: 'Opus at high', to: 'Sonnet at medium', likely: '~38% less cost · ~6% go to a stronger model', evidence: 'Replayed on your last 120 rated prompts' } }
+
+test('WHAT TO CHANGE: a suggested start comes first, applied with /model', () => {
+  const rows = block(build(month(), { optimize: opt, start: START }), 'WHAT TO CHANGE')
+  expect(rows.slice(1, 6)).toEqual([
+    '  Starting model',
+    '    Now       Opus at high',
+    '    Proposed  Sonnet at medium (switch with /model)',
+    '    Likely    ~38% less cost · ~6% go to a stronger model',
+    '    Evidence  Replayed on your last 120 rated prompts',
+  ])
+  expect(rows[6]).toBe('  Before the cache goes cold')
+  expect(rows.at(-1)).toBe('  Apply with /rightsize optimize')
+})
+
+test('WHAT TO CHANGE: a start alone has no optimize line', () => {
+  const rows = block(build(month(), { optimize: { enough: true, prompts: 40, days: 20, suggestions: [] }, start: START }), 'WHAT TO CHANGE')
+  expect(rows[1]).toBe('  Starting model')
+  expect(rows.join('\n')).not.toContain('Apply with')
+  expect(rows.join('\n')).not.toContain('Nothing to change')
+})
+
+test('details: no RECOMMENDATIONS repeat of the start tip or of keep-warm advice optimize already gives', () => {
+  const text = build(month(), { optimize: opt, start: START, details: true })
+  expect(text).not.toContain('Starting on Sonnet at medium would have')
+  expect(text).not.toContain('Keep warm cost more than it saved')
 })

@@ -1558,7 +1558,7 @@ export function buildReport(
       ...labeled('Spike', spikeText(spikes(lines, opts.now), fmt)),
       ...labeled('Top tasks', topText(topTasks(lines, opts.now, 5), fmt)),
     ]),
-    ...spend('WHAT TO CHANGE', changeRows(opts.optimize, fmt)),
+    ...spend('WHAT TO CHANGE', changeRows(opts.optimize, fmt, start?.change)),
     '',
     'Details: /rightsize report details',
   )
@@ -1616,9 +1616,11 @@ export function buildReport(
     const whole = wholeTaskRows(lines, opts.now, sub)
     out.push(...('rows' in whole ? section('WHOLE TASKS', grid(whole.rows)) : ['', ...(thirty.empty ? [] : para(whole.need, '', '  '))]))
     // What to do, from the sections above: the start, keep warm. Then what needs no action.
+    // The start and keep-warm advice now live in the summary's WHAT TO CHANGE: here only when optimize does not already give it.
+    const optimizeWarm = opts.optimize?.suggestions.some(x => x.id === 'beforeCold') === true
     const recs = [
-      start?.tip,
-      warm && warm.net <= -0.005 ? `Keep warm cost more than it saved (${tildeMoney(-warm.net)} more${sub ? ' at API prices' : ''}). Set Before the cache goes cold to a shorter keep warm, or to ask (/config).` : undefined,
+      start?.change ? undefined : start?.tip,
+      warm && warm.net <= -0.005 && !optimizeWarm ? `Keep warm cost more than it saved (${tildeMoney(-warm.net)} more${sub ? ' at API prices' : ''}). Set Before the cache goes cold to a shorter keep warm, or to ask (/config).` : undefined,
     ].filter((n): n is string => !!n)
     const notes = [...(start?.fits ? [`Checked, no change needed: ${start.fits}.`] : []), ...(accuracy.note ? [`Paused: ${accuracy.note}`] : [])]
     if (recs.length || notes.length) {

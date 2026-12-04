@@ -256,7 +256,14 @@ export function changeText(r: OptResult | undefined, fmt: Fmt): string[] {
  * The summary's WHAT TO CHANGE rows, the way `/rightsize optimize` orders a suggestion: Now, Proposed, Likely, Evidence under its title,
  * then the apply line. `Likely` carries the 30-day saving when there is a figure. Words for each empty state.
  */
-export function changeRows(r: OptResult | undefined, fmt: Fmt): string[] {
+export function changeRows(r: OptResult | undefined, fmt: Fmt, start?: StartChange): string[] {
+  // A suggested start comes first; /model applies it, not optimize.
+  const first = start ? ['Starting model', `  Now       ${start.now}`, `  Proposed  ${start.to} (switch with /model)`, `  Likely    ${start.likely}`, `  Evidence  ${start.evidence}`] : []
+  const rest = changeRest(r, fmt)
+  return first.length && (rest[0] === 'Nothing to change.' || rest[0]?.startsWith('Need more use')) ? first : [...first, ...rest]
+}
+
+function changeRest(r: OptResult | undefined, fmt: Fmt): string[] {
   if (r && !r.enough) return [`Need more use: ${r.prompts} rated prompts over ${r.days} ${r.days === 1 ? 'day' : 'days'}`]
   if (!r || !r.suggestions.length) return ['Nothing to change.']
   return [

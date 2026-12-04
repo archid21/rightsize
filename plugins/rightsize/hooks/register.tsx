@@ -156,7 +156,7 @@ import { STORE_KEY as TIPS_KEY, type Tip, type TipsState, nextTip, parseState, t
 import { WELCOMED_KEY, welcomeMarkdown, welcomeText } from './welcome'
 import { rebuildCause, rebuildTokens } from './rebuild'
 import { safeStart } from './spend'
-import { OPT_LEAD, OPT_NONE_TICKED, type OptId, type OptInput, type Suggestion, appliedText, optPeriod, optimize, optimizeText, suggestionBody, suggestionHead } from './optimize'
+import { OPT_CHECK_DAYS, OPT_LEAD, OPT_NONE_TICKED, type OptId, type OptInput, type Suggestion, appliedText, optPeriod, optimize, optimizeRowText, optimizeText, suggestionBody, suggestionHead } from './optimize'
 import { finishCompact, learnedSummary, loggedSummaries, startCompact, stepCompact, type CompactSource, type CompactStop, type CompactTrack } from './compactsave'
 import { COMPACT_GAP_MIN, IDLE_COMPACT_AFTER, PING_PROMPT, clock12, coldBar, idleCompactTimerText, idleCompactDoneText, timerText, coldRowText, ROW_OF, WRAP_UP, addGap, planLength, alwaysText, compactBoundary, compactedText, idleCompactState, breakEvenMs, cacheHeld, clockText, coldPlan, ignoredLately, keepWarmChoices, leadMs, learnedChoice, COLD_MIN, breakEvenPings, netSaving, offerAt, offerCountdown, offerText, pingCost, pingEvery, standingChoice, usualStart, warmEndText, warmPlan, warmReturned, warmingText, IDLE_CAP, IDLE_GAP_MIN, PAYS_MAX, backfillLines, compactGate, paysCheck, paysSend, stretchesOf, PAYS_MIN_STRETCHES, type Stretch } from './warm'
 
@@ -664,6 +664,8 @@ let escalation: StuckRow = 'follow Raising'
 const raising = () => escalation !== 'off' && routing
 /** Days between suggestions of a different starting model and level; null: off. */
 let startEvery: number | null = START_CHECK_DAYS.weekly
+/** Days between the automatic optimize checks, from the Optimize check row (P-94); null: off. */
+let optimizeEvery: number | null = OPT_CHECK_DAYS.weekly
 /** The model that rates first (Rater). The other one is the fallback. */
 let rater: Rater = 'sonnet'
 /** The run log's last 30 days, kept in memory to score the rater (misses.ts) without re-reading the file. */
@@ -1426,6 +1428,7 @@ type BandWhy =
   | { kind: 'cacheLife'; to: Ttl; from: Ttl; provider: Provider }
   | { kind: 'watchTrial' }
   | { kind: 'watchSummary' }
+  | { kind: 'optimize' }
   | { kind: 'stuck'; run: Run; cur: Level; to: Level; sign: Struggle; step: number; /** The third button this question carries (ADR 0094, rule 4): the answer it offers to make permanent. */ offer?: Said }
   | { kind: 'keepWarm'; turn: ColdTurn; id: string; /** The Always do this button this question carries. */ offer?: Said }
   | { kind: 'limitCompact' }
@@ -1514,6 +1517,8 @@ async function bandAnswered($: EngineInterface, why: BandWhy, v: unknown) {
       return answerWatchTrial($, v)
     case 'watchSummary':
       return
+    case 'optimize':
+      return answerOptimizeRow($, v)
     case 'stuck': {
       const { run, cur, to, sign, step, offer } = why
       // The rule part of the answer (the third button) stands, whether or not the turn still runs. A raise applies only while that turn runs, from its next request.
@@ -1557,6 +1562,8 @@ async function bandUnanswered($: EngineInterface, why: BandWhy) {
       return logUnanswered($, 'Watch only', 'watch only stays on')
     case 'watchSummary':
       return
+    case 'optimize':
+      return logUnanswered($, OPT_HEADER, 'nothing changes')
     case 'stuck':
       return logUnanswered($, 'Stuck', `kept ${why.cur}`)
     case 'helper':
@@ -1639,6 +1646,7 @@ function writeSetting($: EngineInterface, key: SettingKey, value: string): Promi
     case 'coldTip': return $.config.set({ key: 'rightsize.coldTip', value: value })
     case 'sizeWarning': return $.config.set({ key: 'rightsize.sizeWarning', value: value })
     case 'contextFill': return $.config.set({ key: 'rightsize.contextFill', value: value })
+    case 'optimizeCheck': return $.config.set({ key: 'rightsize.optimizeCheck', value: value })
     case 'taskCost': return $.config.set({ key: 'rightsize.taskCost', value: value })
     case 'limitAdvice': return $.config.set({ key: 'rightsize.limitAdvice', value: value })
     case 'tips': return $.config.set({ key: 'rightsize.tips', value: value })
@@ -6467,6 +6475,54 @@ async function runOptimize($: EngineInterface) {
   return optimizeText(r, sub, pane)
 }
 
+// ---- Automatic optimize check (P-94, ADR 0108) ---------------------------------------------------------------------
+
+// The Optimize check row (daily, weekly, monthly, off): at a main turn's end, when the period has passed since `optimizeCheckedAt`,
+// the computation /rightsize optimize uses runs. It changes nothing. The time is recorded whether or not it found anything, and the
+// first check waits one full period from the first run. With suggestions left after the skip rule, one band row says how many and
+// the most they would save; Review opens the checklist pane, Not now closes the row. The row never holds a prompt, goes at the next
+// prompt unanswered, and does not come back before the next check. Band Never: no row, the check still runs.
+
+const OPT_CHECKED = 'optimizeCheckedAt'
+const OPT_HEADER = 'Optimize'
+const OPT_REVIEW = 'review'
+
+/** The turn ended: runs the check when it is due. Never throws. */
+async function optimizeCheck($: EngineInterface) {
+  try {
+    if (off || optimizeEvery === null || mainBusy || pending.length > 0) return
+    const now = await $.clock.now()
+    const last = await $.store.get(OPT_CHECKED).catch(() => undefined)
+    if (typeof last !== 'number') {
+      // The first run: the clock starts here, so the first check is one full period away.
+      await $.store.set(OPT_CHECKED, now).catch(() => undefined)
+      return void (await log($, `optimize check clock: first run; the first check is in ${optimizeEvery} day${optimizeEvery === 1 ? '' : 's'}`))
+    }
+    if (now - last < optimizeEvery * DAY_MS) return
+    await $.store.set(OPT_CHECKED, now).catch(() => undefined)
+    const r = await optimizeResult($, await readRuns($), now)
+    const every = (Object.keys(OPT_CHECK_DAYS) as (keyof typeof OPT_CHECK_DAYS)[]).find(k => OPT_CHECK_DAYS[k] === optimizeEvery) ?? 'weekly'
+    const sub = billing === 'subscription'
+    const rates = sub ? await windowPerDollar($) : undefined
+    // The API: ~$0.96; a subscription: ~1% of a 5-hour window once runs show the rate, else the API-equivalent dollars.
+    const figure = (usd: number) => (sub ? (rates ? `${oneShareText(shareOf(usd, rates))} of a 5-hour window` : `~${money(usd)} API-equivalent`) : `~${money(usd)}`)
+    const text = optimizeRowText(r, every, figure)
+    await log($, `optimize check: ${r.enough ? `${r.suggestions.length} suggestion(s)` : `not enough use (${r.prompts} prompts over ${r.days} days)`}${text ? '' : '; nothing shown'}`)
+    if (!text || onBand(OPT_HEADER) || !(await bandCanAsk($))) return
+    await askBand($, { header: OPT_HEADER, question: text, options: [['Review now', OPT_REVIEW], ['Not now', 'later']] }, 'prompt', true, { kind: 'optimize' })
+  } catch (err) {
+    await log($, `optimize check failed: ${err instanceof Error ? err.message : String(err)}`).catch(() => undefined)
+  }
+}
+
+/** Review opens the checklist as /rightsize optimize does; anything else changes nothing. */
+async function answerOptimizeRow($: EngineInterface, v: unknown) {
+  if (v !== OPT_REVIEW) return log($, `optimize check: ${v === 'later' ? 'not now' : 'dismissed'}; nothing changes`)
+  const text = await runOptimize($)
+  // A surface with no pane to place: the list goes to a toast instead.
+  if (!text.includes('in the pane')) $.ui.toast(text)
+}
+
 async function toggleOpt($: EngineInterface, id: OptId) {
   if (optPicked.has(id)) optPicked.delete(id)
   else optPicked.add(id)
@@ -7191,6 +7247,9 @@ function applyOption(key: SettingKey) {
       return
     case 'sizeWarning':
       sizeWarningOn = v !== 'off'
+      return
+    case 'optimizeCheck':
+      optimizeEvery = v === 'daily' || v === 'weekly' || v === 'monthly' ? OPT_CHECK_DAYS[v] : null
       return
     case 'taskCost':
       taskCostOn = v !== 'off'
@@ -8833,6 +8892,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && !e.isAborted) await outputCheck($)
     if (e.agentId === undefined && !e.isAborted) await hintCheck($)
     if (e.agentId === undefined && !e.isAborted) await lifeCheck($)
+    if (e.agentId === undefined && !e.isAborted) await optimizeCheck($)
     // whatsnext's wrap-up before a compaction ended: the compaction follows (after coldCheck, which cancels timers), from a timer (the hook does not wait for it). An interrupted wrap-up stops it.
     if (e.agentId === undefined && wrapThenCompact) {
       const w = wrapThenCompact

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import type { LifeAdvice } from './cachelife'
-import { type OptInput, appliedText, optimize, optimizeText, suggestionBody, suggestionHead } from './optimize'
+import { type OptInput, appliedText, optimize, optimizeRowText, optimizeText, suggestionBody, suggestionHead } from './optimize'
 import type { RunLine } from './report'
 
 const NOW = Date.parse('2026-11-16T22:00:00Z')
@@ -333,4 +333,17 @@ test('head, body and the applied line', () => {
   expect(appliedText([s], [])).toBe('Changed: Cache life → 5 minutes. Did it work? in /rightsize report measures each once there are enough prompts.')
   expect(appliedText([], [s])).toBe('Not changed (Claude Code did not take it): Cache life → 5 minutes.')
   expect(appliedText([], [])).toBe('Nothing changed.')
+})
+
+test('the automatic check row: count, and the 30-day saving scaled to the Optimize check unit (P-94)', () => {
+  const sug = (saving?: number) => ({ id: 'beforeCold' as const, title: 't', from: 'a', to: 'b', now: '', after: '', basis: '', ...(saving === undefined ? {} : { saving }) })
+  const r = (...x: (number | undefined)[]) => ({ enough: true, prompts: 40, days: 20, suggestions: x.map(sug) })
+  const usdFig = (u: number) => `~$${u.toFixed(2)}`
+  expect(optimizeRowText(r(), 'weekly', usdFig)).toBeUndefined()
+  expect(optimizeRowText(r(30), 'daily', usdFig)).toBe('Found 1 optimization · potential savings ~$1.00/day')
+  expect(optimizeRowText(r(30, undefined, 0), 'weekly', usdFig)).toBe('Found 3 optimizations · potential savings ~$7.00/week')
+  expect(optimizeRowText(r(30), 'monthly', usdFig)).toBe('Found 1 optimization · potential savings ~$30.00/month')
+  expect(optimizeRowText(r(30), 'weekly', u => `~${Math.round(u)}% of a 5-hour window`)).toBe('Found 1 optimization · potential savings ~7% of a 5-hour window/week')
+  expect(optimizeRowText(r(undefined), 'weekly', usdFig), 'no figure: no amount').toBe('Found 1 optimization')
+  expect(optimizeRowText(r(0.01), 'daily', usdFig), 'under half a cent a day: no amount').toBe('Found 1 optimization')
 })

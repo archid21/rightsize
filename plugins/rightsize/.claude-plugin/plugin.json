@@ -352,6 +352,18 @@
         "off"
       ]
     },
+    "optimizeCheck": {
+      "type": "string",
+      "title": "Advanced · Optimize check",
+      "description": "daily, weekly or monthly: at a turn's end, when that long has passed since the last check, rightsize runs what /rightsize optimize runs. It changes nothing. When it finds changes, one band row says how many and the most they would save over 30 days, with Review (opens the optimize checklist) and Not now. The first check comes one full period after rightsize first runs. off: no automatic check; /rightsize optimize still works when typed.",
+      "default": "weekly",
+      "options": [
+        "daily",
+        "weekly",
+        "monthly",
+        "off"
+      ]
+    },
     "taskCost": {
       "type": "string",
       "title": "Advanced · Task cost line",

@@ -442,6 +442,24 @@ for (const surface of ['desktop', 'terminal'] as const) {
       def: true,
     },
     {
+      key: 'optimizeCheck',
+      value: 'off',
+      // Weekly by default: a check last ran 8 days ago, so the turn's end runs it; off never does.
+      start: { ...OPUS, store: { optimizeCheckedAt: 1_800_000_000_000 - 8 * DAY }, stored: { ...NO_COLD } },
+      setup: h => {
+        h.now = 1_800_000_000_000
+        h.files[RUNS] = easyLog(h.now)
+      },
+      see: async c => {
+        const t = c.turn()
+        await c.d.step(t)
+        await c.d.complete(t)
+        return /optimize check: (\d+ suggestion|not enough)/.test(c.h.files[LOG_PATH] ?? '')
+      },
+      set: false,
+      def: true,
+    },
+    {
       key: 'taskCost',
       value: 'off',
       start: { ...OPUS, stored: { ...NO_COLD } },

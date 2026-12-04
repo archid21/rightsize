@@ -254,6 +254,27 @@ export const suggestionBody = (s: Suggestion) => [`Now:  ${s.now}`, `With ${s.to
 /** Apply selected with no row ticked. */
 export const OPT_NONE_TICKED = 'Nothing ticked: press Enter on a row to tick it, or use Apply all.'
 export const OPT_LEAD = 'Suggestions only: nothing changes until you apply them.'
+/** Days between the automatic checks, by the Optimize check row (P-94); `off` has none. */
+export const OPT_CHECK_DAYS = { daily: 1, weekly: 7, monthly: 30 } as const
+
+/** The unit of the row's saving, mirroring the Optimize check row, and what the 30-day saving is scaled by to get it. */
+export const OPT_ROW_UNIT = { daily: ['day', 1 / OPT_DAYS], weekly: ['week', 7 / OPT_DAYS], monthly: ['month', 1] } as const
+
+/**
+ * The band row for an automatic check (P-94): how many optimizations, and the potential saving per day, week or month (as the
+ * Optimize check row is set). The pane has only a saving per suggestion over 30 days (none when no dollar figure is honest), so
+ * the figure is their sum scaled to the unit. `figure` words an amount of dollars (a dollar figure on the API, a share of the
+ * window on a subscription). No amount when nothing has a figure. Undefined when there is nothing to say.
+ */
+export function optimizeRowText(r: OptResult, every: keyof typeof OPT_ROW_UNIT, figure: (usd: number) => string): string | undefined {
+  const n = r.suggestions.length
+  if (!n) return undefined
+  const [unit, scale] = OPT_ROW_UNIT[every]
+  const sum = r.suggestions.reduce((t, s) => t + (typeof s.saving === 'number' && s.saving > 0 ? s.saving : 0), 0)
+  const head = `Found ${n} optimization${n === 1 ? '' : 's'}`
+  return sum * scale >= 0.005 ? `${head} · potential savings ${figure(sum * scale)}/${unit}` : head
+}
+
 export const optPeriod = (subscription: boolean) => `Last ${OPT_DAYS} days${subscription ? ', API-equivalent dollars (you pay only your subscription)' : ''}.`
 
 /** The command's text: what the pane shows, for the transcript, -p and a surface with no pane. */

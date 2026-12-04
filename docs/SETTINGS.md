@@ -93,6 +93,13 @@ An "ask" answer opens its own timed dialog (it waits 30 seconds); every other an
 - Default: when it acts
 - The row above the prompt that shows what rightsize did, with buttons to retry it at the original effort or run it on your model, and a ⋯ menu to change the rule, mark a hand-off or lowering 👍 or 👎 (kept on this machine), or change cache choices. when it acts: only when it changes something. always: on every rated prompt, no change included. off: status line only.
 
+### Optimize check
+
+- Key: `optimizeCheck`
+- Options: daily · weekly · monthly · off
+- Default: weekly
+- At a main turn's end, when that long has passed since the last check (1, 7 or 30 days), rightsize runs what `/rightsize optimize` runs. It changes nothing, and the time is recorded whether or not it found anything. The first check comes one full period after rightsize first runs. When it finds changes (not counting ones you skipped in the last 30 days), one band row says `Found 2 optimizations · potential savings ~$0.96/week`: the sum of the suggestions' 30-day savings, scaled to the setting (daily `/day`, weekly `/week`, monthly `/month`); on a subscription `~1% of a 5-hour window/week`. **Review now** opens the optimize checklist; **Not now** closes the row. An unanswered row goes with your next prompt and does not come back before the next check. Nothing found: no row. Band set to Never: no row, the check still runs. off: no automatic check; `/rightsize optimize` still works when typed.
+
 ### Task cost line
 
 - Key: `taskCost`

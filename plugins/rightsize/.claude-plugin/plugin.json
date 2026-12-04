@@ -352,6 +352,16 @@
         "off"
       ]
     },
+    "taskCost": {
+      "type": "string",
+      "title": "Advanced · Task cost line",
+      "description": "on: when a task's turn ends, the Prompt row says what the task cost so far and, when rightsize changed something on it and saved money, what it saved: \"This task cost $1.84 · rightsize saved ~$0.40\" (on a subscription, a share of the 5-hour window). Nothing shows for a task under $0.05. off: no cost line.",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
     "limitAdvice": {
       "type": "string",
       "title": "Advanced · Usage-limit advice",

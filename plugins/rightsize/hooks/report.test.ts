@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { SESSION_TOTAL, accuracyRows, calibrationLine, addTotals, foldLifetime, parseLifetime, type Lifetime, type RunLine, bandShareText, FIXED_REVIEW_PCT, buildReport, costTag, counterfactual, fixedLine, keepWarmLine, compacts, outputShareLine, oneShareText, parseLines, problems, sessionTotal, statusTotal, shareMessage, shareText, span, taskActual, taskEstimated, taskExtra, taskStay, tieCounts, totals, usedTag, watchLine, wholeTaskRows, wholeTasks, windowCostText, windowRates } from './report'
+import { SESSION_TOTAL, accuracyRows, calibrationLine, addTotals, foldLifetime, parseLifetime, type Lifetime, type RunLine, bandShareText, FIXED_REVIEW_PCT, buildReport, costTag, counterfactual, fixedLine, keepWarmLine, compacts, outputShareLine, oneShareText, parseLines, problems, sessionTotal, statusTotal, taskCostLine, shareMessage, shareText, span, taskActual, taskEstimated, taskExtra, taskStay, tieCounts, totals, usedTag, watchLine, wholeTaskRows, wholeTasks, windowCostText, windowRates } from './report'
 import { DEFAULT_PRICES, type Calibration } from './cost'
 import { savingCheck } from './check'
 import type { StartBlock } from './start'
@@ -665,12 +665,12 @@ test('statusTotal: the session net for the status line, on its own words', async
   expect(statusTotal([], 's1', false), 'no lines').toBeUndefined()
   expect(statusTotal([saved], '', false), 'no session id').toBeUndefined()
   expect(statusTotal([run({ session: 's2' })], 's1', false), 'only other sessions have lines').toBeUndefined()
-  expect(statusTotal([run({ change: 'lower', offered: 'lower', actual: 0.101, stay: 0.1, taken: 0.05 })], 's1', false)).toBe('about even')
-  expect(statusTotal([saved], 's1', false)).toBe('saved ~$0.49')
-  expect(statusTotal([cost], 's1', false)).toBe('cost ~$0.50 more')
-  expect(statusTotal([saved], 's1', true), 'subscription without window data').toBe('saved ~$0.49')
-  expect(statusTotal([{ ...saved, ...win }], 's1', true), 'subscription with a window: one share').toMatch(/^saved (~[\d.]+%|under 0\.1%)$/)
-  expect(statusTotal([{ ...cost, before: { five_hour: 10 }, after: { five_hour: 12 } }], 's1', true)).toMatch(/^cost (~[\d.]+%|under 0\.1%) more$/)
+  expect(statusTotal([run({ change: 'lower', offered: 'lower', actual: 0.101, stay: 0.1, taken: 0.05 })], 's1', false)).toBe('session about even')
+  expect(statusTotal([saved], 's1', false)).toBe('session saved ~$0.49')
+  expect(statusTotal([cost], 's1', false)).toBe('session cost ~$0.50 more')
+  expect(statusTotal([saved], 's1', true), 'subscription without window data').toBe('session saved ~$0.49')
+  expect(statusTotal([{ ...saved, ...win }], 's1', true), 'subscription with a window: one share').toMatch(/^session saved (~[\d.]+%|under 0\.1%)$/)
+  expect(statusTotal([{ ...cost, before: { five_hour: 10 }, after: { five_hour: 12 } }], 's1', true)).toMatch(/^session cost (~[\d.]+%|under 0\.1%) more$/)
 })
 
 test('sessionTotal puts the session net in plain words, from the same figure as the report', async () => {
@@ -1395,4 +1395,39 @@ test('a period with only an own compact is not "Nothing rated": the headline sho
   expect(text).not.toContain('Nothing rated')
   expect(text).toMatch(/saved/i)
   expect(summary([cs({ compactSource: 'manual', saved: 0.5 })])).toContain('Nothing rated')
+})
+
+// ---- P-93: the task cost line ----------------------------------------------------------------------------------------
+const TASK_RATES = { low: 1, high: 3 }
+const taskRun = (over: Partial<RunLine> = {}) => run({ task: 'k1', change: 'none', actual: 1.84, stay: 1.84, taken: 1.84, overhead: 0, ...over })
+
+test('taskCostLine: a task rightsize changed shows its cost and what it saved; the cost alone when nothing changed or the saving is not above 0', async () => {
+  const changed = taskRun({ change: 'lower', actual: 1.84, stay: 2.24, taken: 1.84 })
+  expect(taskCostLine([changed], 'k1', false, undefined)).toBe('This task cost $1.84 · rightsize saved ~$0.40')
+  expect(taskCostLine([taskRun()], 'k1', false, undefined), 'nothing changed').toBe('This task cost $1.84')
+  expect(taskCostLine([taskRun({ change: 'raise', actual: 1.84, stay: 1.5 })], 'k1', false, undefined), 'changed but it cost more: no saving to show').toBe('This task cost $1.84')
+  expect(taskCostLine([taskRun({ change: 'lower', stay: 1.84 })], 'k1', false, undefined), 'saving of exactly 0').toBe('This task cost $1.84')
+  expect(taskCostLine([taskRun({ task: 'other' })], 'k1', false, undefined), 'another task').toBeUndefined()
+  expect(taskCostLine([taskRun()], '', false, undefined), 'no task id').toBeUndefined()
+})
+
+test('taskCostLine: the cost is taskActual and the saving is taskStay minus taskActual, over every prompt of the task', async () => {
+  const lines = [taskRun({ id: 'a', change: 'lower', actual: 0.6, stay: 1, overhead: 0.01 }), taskRun({ id: 'b', change: 'none', actual: 1, stay: 1, overhead: 0.01 })]
+  const cost = taskActual(lines, 'k1')
+  const saving = taskStay(lines, 'k1') - cost
+  expect(taskCostLine(lines, 'k1', false, undefined)).toBe(`This task cost $${cost.toFixed(2)} · rightsize saved ~$${saving.toFixed(2)}`)
+})
+
+test('taskCostLine: no line under $0.05, on the API or API-equivalent', async () => {
+  expect(taskCostLine([taskRun({ actual: 0.049, stay: 0.2, change: 'lower' })], 'k1', false, undefined)).toBeUndefined()
+  expect(taskCostLine([taskRun({ actual: 0.049, stay: 0.2, change: 'lower' })], 'k1', true, TASK_RATES)).toBeUndefined()
+  expect(taskCostLine([taskRun({ actual: 0.05, stay: 0.05 })], 'k1', false, undefined), 'exactly $0.05 shows').toBe('This task cost $0.05')
+})
+
+test('taskCostLine: a subscription gets the share of a 5-hour window, one figure, and the saving as a share', async () => {
+  const changed = taskRun({ change: 'lower', actual: 1.84, stay: 2.24 })
+  // 1.84 x 0.01..0.03 is 1.8..5.5, midpoint 3.7; 0.40 x 0.01..0.03 is 0.4..1.2, midpoint 0.8
+  expect(taskCostLine([changed], 'k1', true, TASK_RATES)).toBe('This task used ~4% of a 5-hour window · rightsize saved ~0.8%')
+  expect(taskCostLine([taskRun()], 'k1', true, TASK_RATES)).toBe('This task used ~4% of a 5-hour window')
+  expect(taskCostLine([changed], 'k1', true, undefined), 'no rate yet: API-equivalent dollars, as costTag does').toBe('This task cost ~$1.84 API-equivalent · rightsize saved ~$0.40')
 })

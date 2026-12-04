@@ -93,6 +93,13 @@ An "ask" answer opens its own timed dialog (it waits 30 seconds); every other an
 - Default: when it acts
 - The row above the prompt that shows what rightsize did, with buttons to retry it at the original effort or run it on your model, and a ⋯ menu to change the rule, mark a hand-off or lowering 👍 or 👎 (kept on this machine), or change cache choices. when it acts: only when it changes something. always: on every rated prompt, no change included. off: status line only.
 
+### Task cost line
+
+- Key: `taskCost`
+- Options: on · off
+- Default: on
+- on: when a prompt's last turn ends, the Prompt row says what the task cost so far, and what rightsize saved on it when it changed something and saved money: `This task cost $1.84 · rightsize saved ~$0.40` (on a subscription, `This task used ~2% of a 5-hour window · rightsize saved ~0.4%`). Nothing shows for a task under $0.05 (API-equivalent) or while a turn runs, and Band set to off hides it. off: no cost line, and a hand-off's result row says what it said before. The line goes with your next prompt.
+
 ### Lowest effort
 
 - Key: `floor`

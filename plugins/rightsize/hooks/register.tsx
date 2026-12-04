@@ -142,7 +142,7 @@ import { BRIEF_MAX, cutRequest, parseRating, ratingPrompt, ratingSystem } from '
 import { isApprovalStep } from './approval'
 import { CAP_HARD_X, WINDOW, capStop, HANDBACK, LIMITS, type Signals, type StepUpCause, type Struggle, blockedError, errorKind, callKey, hookFailed, isBookkeeping, isEditTool, isWait, resultMark, helperCap, SPEND_ASK_AT, SPEND_AUTO_MAX, spendMultiple, isTestCommand, noMatchExit, noSignals, noteCall, oneUp, refusedByHook, refusedByPerson, struggle, testsOutcome } from './struggle'
 import { watchCheck, watchRange, type WatchCheck } from './check'
-import { type Change, type HelperLine, type Lifetime, type RunLine, type SwitchLine, type Windows, SESSION_TOTAL, SESSION_TOTAL_FROM, bandShareText, oneShareText, statusTotal, buildReport, costTag, foldLifetime, parseLifetime, parseLines, ratedInSession, sessionTotal, shareMessage, shareOf, usedTag, windowCostText, windowRates } from './report'
+import { type Change, type HelperLine, type Lifetime, type RunLine, type SwitchLine, type Windows, SESSION_TOTAL, SESSION_TOTAL_FROM, bandShareText, oneShareText, statusTotal, buildReport, costTag, foldLifetime, parseLifetime, parseLines, ratedInSession, sessionTotal, shareMessage, shareOf, taskCostLine, usedTag, windowCostText, windowRates } from './report'
 import { CACHE_LIFE_KEY, isTracked, parseChanges, type ChangeLine } from './results'
 import { LIFE_DAYS, LIFE_HEADER, LIFE_NO, LIFE_YES, PROBE_RESPONSES, type Provider, adviseLife, lifeEligible, lifeOffer, lifeQuestion, lifeRefusedText, lifeRevertedText, lifeSetText, lifeStuckText, lifeYes, probeRead, providerOf, settingDecides } from './cachelife'
 import { type TrimSavings, isTrim, readTrimSavings } from './trim'
@@ -458,6 +458,8 @@ let outputAdvice = true
 /** The hide rows in /config: each item shows only while its row is on. Their hide buttons write the row as off. */
 let coldTipOn = true
 let sizeWarningOn = true
+/** The Task cost line row: whether the Prompt row ends a task with what it cost (P-93). */
+let taskCostOn = true
 /** The Context fill row: whether the window's backdrop rises with the context (fill.ts). */
 let fillMode: FillMode = 'auto'
 let limitAdviceOn = true
@@ -1635,6 +1637,7 @@ function writeSetting($: EngineInterface, key: SettingKey, value: string): Promi
     case 'coldTip': return $.config.set({ key: 'rightsize.coldTip', value: value })
     case 'sizeWarning': return $.config.set({ key: 'rightsize.sizeWarning', value: value })
     case 'contextFill': return $.config.set({ key: 'rightsize.contextFill', value: value })
+    case 'taskCost': return $.config.set({ key: 'rightsize.taskCost', value: value })
     case 'limitAdvice': return $.config.set({ key: 'rightsize.limitAdvice', value: value })
     case 'tips': return $.config.set({ key: 'rightsize.tips', value: value })
     case 'idleWarning': return $.config.set({ key: 'rightsize.idleWarning', value: value })
@@ -2931,16 +2934,23 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
     }
     await appendRun($, line)
   }
+  // The task cost line (P-93): at the last turn of a typed prompt, never while another turn runs or waits, never for a stopped turn.
+  const costLine = await taskCostLineFor($, run.task, aborted)
+  let costJoined = false
   if (run.delegate && (!delegated || !aborted)) {
     const cost = `${money(actual)}${billing === 'subscription' ? ' API-equivalent' : ''}`
     const text = !delegated && run.approvalSteps
       ? `rightsize: Claude kept this in the main chat for steps only you can approve (push, publish, deploy, send); it ran on ${TIER_NAME[run.tier]} (${cost}).`
       : !delegated
       ? `rightsize: Claude did not hand this to a ${TIER_NAME[run.delegate.tier]} subagent; it ran on ${TIER_NAME[run.tier]} (${cost}).`
+      : costLine
+      ? `rightsize: Sent to ${TIER_NAME[run.delegate.tier]}. ${costLine}`
       : report({ tier: run.tier, stay: run.stay, delegate: run.delegate }, actual, billing, bandMode !== 'off')
+    // A hand-off's result row says the cost line in place of the actual-versus-estimate text; the menu's estimate detail goes with it.
+    costJoined = delegated && !!costLine
     // Claude kept the work in the main chat: it ran as typed, so there is nothing to redo on the session's model.
     if (!delegated && lastAuto?.id === run.id) lastAuto = null
-    const detail = delegated && billing === 'subscription' ? { detail: `${money(actual)} vs ${money(run.stay)} on ${TIER_NAME[run.tier]}, API-equivalent.` } : {}
+    const detail = delegated && billing === 'subscription' && !costJoined ? { detail: `${money(actual)} vs ${money(run.stay)} on ${TIER_NAME[run.tier]}, API-equivalent.` } : {}
     // The band shows the result in place of a transcript line; with the band off, the line stays.
     if (bandMode === 'off') $.ui.log(text)
     else await setBand($, { text: text.replace(/^rightsize: /, ''), acted: true, rule: run.delegate.dir, ...(delegated ? { rate: run.id } : {}), ...detail })
@@ -2950,7 +2960,22 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
     const band = (await $.state.get(BAND).catch(() => undefined))?.value
     await setBand($, band?.acted ? { ...band, text: band.text ? `${band.text} ${text}` : text } : { text, acted: true })
   }
+  if (costLine && !costJoined) await joinCostLine($, costLine)
   await showStatus($)
+}
+
+/** The task cost line for the task of the turn that just ended, or undefined: setting off, Band Never, a stopped turn, another prompt waiting, or no line due. */
+async function taskCostLineFor($: EngineInterface, task: string, aborted: boolean) {
+  if (!taskCostOn || bandMode === 'off' || aborted || mainBusy || pending.length > 0) return undefined
+  return taskCostLine(runLog, task, billing === 'subscription', billing === 'subscription' ? await windowPerDollar($) : undefined)
+}
+
+/** Puts the cost line on the Prompt row: after its text when the row shows, else a row of its own (it goes with the next prompt, like the undo). */
+async function joinCostLine($: EngineInterface, line: string) {
+  const band = (await $.state.get(BAND).catch(() => undefined))?.value
+  const shown = !!band && (band.acted || !!band.skipped || bandMode === 'always')
+  const lead = shown && band?.text ? `${band.text} ` : ''
+  await setBand($, { ...(band ?? {}), text: `${lead}${line}`, acted: true })
 }
 
 // The turn is struggling: one level up for the rest of it (never above Highest effort), the way Raise when stuck says:
@@ -7140,6 +7165,9 @@ function applyOption(key: SettingKey) {
     case 'sizeWarning':
       sizeWarningOn = v !== 'off'
       return
+    case 'taskCost':
+      taskCostOn = v !== 'off'
+      return
     case 'contextFill':
       fillMode = v === 'on' || v === 'off' ? v : 'auto'
       return
@@ -8792,4 +8820,5 @@ export const register: Register = (on, options) => {
     return result
   })
 }
+
 

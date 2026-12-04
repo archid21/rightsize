@@ -694,14 +694,14 @@ export function oneShareText(s: Share) {
   return `~${mid < 0.95 ? mid.toFixed(1) : String(Math.round(mid))}%`
 }
 
-/** The session's running net for the status line (P-84): "saved ~0.3%", "cost ~0.3% more", "saved ~$0.12". */
+/** The session's running net for the status line (P-84, P-93): "session saved ~0.3%", "session cost ~0.3% more", "session saved ~$0.12". The word "session" keeps it apart from the band's task cost line. */
 export function statusTotal(lines: readonly RunLine[], session: string, subscription: boolean): string | undefined {
   if (session === '') return undefined
   const { net, empty, kept } = stats(lines.filter(l => l.session === session), subscription)
   if (empty) return undefined
-  if (Math.abs(net) < 0.005) return 'about even'
-  if (kept) return kept.five.hi > 0 ? `saved ${oneShareText(kept.five)}` : `cost ${oneShareText(kept.five)} more`
-  return net > 0 ? `saved ~${money(net)}` : `cost ~${money(-net)} more`
+  if (Math.abs(net) < 0.005) return 'session about even'
+  if (kept) return kept.five.hi > 0 ? `session saved ${oneShareText(kept.five)}` : `session cost ${oneShareText(kept.five)} more`
+  return net > 0 ? `session saved ~${money(net)}` : `session cost ~${money(-net)} more`
 }
 
 /** The label of the band's running total: what rightsize's own changes saved or cost so far this session. */
@@ -1133,6 +1133,24 @@ export function taskActual(lines: readonly RunLine[], task: string): number {
 /** STAY: what staying on the person's own model and level would have cost, the sum of each prompt's `stay` as it was rated. */
 export function taskStay(lines: readonly RunLine[], task: string): number {
   return counted(ofTask(lines, task)).reduce((n, l) => n + num(l.stay), 0)
+}
+
+/** A task that cost less than this (API-equivalent dollars) gets no cost line. */
+export const TASK_COST_MIN = 0.05
+
+/**
+ * The band's task cost line (P-93): what the task cost in all (`taskActual`), and what rightsize saved on it (`taskStay - taskActual`)
+ * when it changed something on it and the saving is above 0. Never an estimate: both figures are measured. API: dollars. Subscription: a
+ * share of the 5-hour window, one figure (dollars, API-equivalent, until runs show the rate). Undefined for a task under $0.05 or with no lines.
+ */
+export function taskCostLine(lines: readonly RunLine[], task: string, subscription: boolean, rates: { low: number; high: number } | undefined): string | undefined {
+  const own = counted(ofTask(lines, task))
+  const cost = taskActual(lines, task)
+  if (own.length === 0 || cost < TASK_COST_MIN) return undefined
+  const changed = own.some(l => l.change !== undefined && l.change !== 'none')
+  const saving = changed ? taskStay(lines, task) - cost : 0
+  const [spent, kept] = subscription && rates ? [`used ${oneShareText(shareOf(cost, rates))} of a 5-hour window`, oneShareText(shareOf(saving, rates))] : subscription ? [`cost ${tildeMoney(cost)} API-equivalent`, tildeMoney(saving)] : [`cost ${money(cost)}`, `~${money(saving)}`]
+  return `This task ${spent}${saving > 0.005 ? ` · rightsize saved ${kept}` : ''}`
 }
 
 /**

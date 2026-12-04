@@ -66,6 +66,7 @@ export const SETTINGS = {
   coldTip: { title: 'Advanced · Cold-compact tip', options: ['on', 'off'], default: 'on' },
   sizeWarning: { title: 'Advanced · Context-size warning', options: ['on', 'off'], default: 'on' },
   contextFill: { title: 'Advanced · Context fill', options: ['auto', 'on', 'off'], default: 'auto' },
+  taskCost: { title: 'Advanced · Task cost line', options: ['on', 'off'], default: 'on' },
   limitAdvice: { title: 'Advanced · Usage-limit advice', options: ['on', 'off'], default: 'on' },
   tips: { title: 'Advanced · Tips', options: ['on', 'off'], default: 'on' },
   lowerPause: { title: 'Advanced · Lowering pause', options: ['5 prompts', '10 prompts', '15 prompts', '20 prompts'], default: '10 prompts' },

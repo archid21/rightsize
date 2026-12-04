@@ -442,6 +442,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
       def: true,
     },
     {
+      key: 'taskCost',
+      value: 'off',
+      start: { ...OPUS, stored: { ...NO_COLD } },
+      setup: h => {
+        h.stepCost = 0.5
+        // Run lines are stamped with the real time; the 30-day window counts back from the kit's clock.
+        h.now = Date.now()
+      },
+      see: async c => {
+        c.h.rating = NO_CHANGE
+        const t = c.turn()
+        await c.d.submit('continue')
+        await c.d.turnStart(t, 'continue')
+        await c.d.step(t)
+        await c.d.complete(t)
+        return (await bandText(c.$, c.surface)).includes('This task cost')
+      },
+      set: false,
+      def: true,
+    },
+    {
       key: 'limitAdvice',
       value: 'off',
       start: { ...OPUS, effort: 'low', stored: { ...NO_COLD } },

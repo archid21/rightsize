@@ -105,12 +105,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`ask: a big Opus session gets the offer 5 minutes after the turn on a 1-hour cache: one line, one button, the other choices in the ⋯ menu; nobody presses, nothing happens (${surface})`, { timeoutMs: 30000, options: ASK }, async ($, on) => {
     const { h, d } = await coldSession($, on)
     await coldTurn(d, 't1')
-    expect(await bandText($, surface), 'at the turn\'s end the Cache timer row stands in for the offer').toBe('▰▰▰▰▰ cold 7:00p · return ~$0.63')
+    expect(await bandText($, surface), 'at the turn\'s end the Cache timer row stands in for the offer').toBe('▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.63')
     expect(h.afters, 'the cold row\'s timer at the hour, and the offer\'s 5 minutes after the turn').toEqual([HOUR, 5 * MIN])
     await h.advance(4 * MIN)
-    expect(await bandText($, surface), 'not at 4 minutes: still the timer row').toMatch(/^▰+▱* cold 7:00p/)
+    expect(await bandText($, surface), 'not at 4 minutes: still the timer row').toMatch(/^▰+▱* now [^ ]+ · cold 7:00p/)
     await h.advance(MIN)
-    expect(await bandText($, surface), 'the cache line stands alone: no route text, so it carries the prefix').toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await bandText($, surface), 'the cache line stands alone: no route text, so it carries the prefix').toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     expect(await bandButtons($), 'one button; ⋯ and × follow it').toEqual([
       ['cold-2h', 'Keep warm to 20:00 ($0.03)'],
       ['fold', '▾'], ['mode', '⋯'],
@@ -123,7 +123,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       ['Let it go cold', "Don't offer again", 'When the band shows…'],
     ])
     expect(asks[1]?.options.length, 'a page is 4 options at most').toBeLessThanOrEqual(4)
-    expect(asks[0]?.question, 'the menu says what the dollars are').toContain('API-equivalent')
+    expect(asks[0]?.question, 'on the API the dollars are real: no API-equivalent note').not.toContain('API-equivalent')
     await h.advance(3 * HOUR)
     expect(NOTHING_DONE(h), 'the cache goes cold').toEqual(NONE)
     expect(h.sleepers.length, 'no timer waits').toBe(0)
@@ -133,7 +133,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     await coldTurn(d, 't1')
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · cold 7:00p')
+    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · now ~$0.02 · cold')
     expect(await bandText($, surface)).not.toMatch(/tokens|Opus/)
     expect(coldLog(h)).toContain('($0.63 cold, 81K tokens on Opus')
   })
@@ -142,11 +142,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on, { ticks: true })
     await coldTurn(d, 't1')
     await h.advance(5 * MIN)
-    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     await h.advance(10_000)
-    expect(await coldRow($), 'ten seconds later: still 55 min').toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await coldRow($), 'ten seconds later: still 55 min').toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     await h.advance(MIN - 10_000)
-    expect(await coldRow($), 'a minute later: 54 min').toBe('▰▰▰▰▰ 54m · cold 7:00p · return ~$0.63')
+    expect(await coldRow($), 'a minute later: 54 min').toBe('▰▰▰▰▰ 54m · now ~$0.02 · cold ~$0.63')
     expect(h.everies.every(ms => ms === 3000), 'the 3-second timer is the only one for the band').toBe(true)
   })
 
@@ -175,7 +175,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = NO_CHANGE
     await d.submit('continue')
     await h.advance(10 * MIN)
-    expect(await bandText($, surface), 'no offer for the turn before it').not.toContain('m · cold ')
+    expect(await bandText($, surface), 'no offer for the turn before it').not.toContain('m · now ')
     expect(h.afters.length, 'the offer\'s timer and the cold row\'s; both cancelled before they fired').toBe(2)
   })
 
@@ -186,13 +186,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     await d.step('t1')
     await d.complete('t1')
-    expect(await coldRow($), 'not yet: the timer row').toBe('▰▰▰▰▰ cold 7:00p · return ~$0.63')
+    expect(await coldRow($), 'not yet: the timer row').toBe('▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.63')
     await h.advance(5 * MIN)
     const ui = await mount($, surface)
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     expect(texts.slice(0, 2), 'a header line, then the labelled rows').toEqual(['rightsize', 'Prompt'])
     expect(await rowText(ui, 'Prompt'), 'row 1 is the route text alone').toMatch(/^Effort (high|medium) → low/)
-    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     await ui.unmount()
     expect((await bandButtons($)).map(b => b[0]), '⋯ and × on the header; the route buttons; then the cache button').toEqual(['fold', 'mode', 'close', 'retry', 'cold-2h'])
   })
@@ -206,7 +206,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1')
     await d.complete('t1')
     await h.advance(5 * MIN)
-    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await coldRow($)).toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     expect((await bandButtons($)).map(b => b[0]), '⋯ and × on the header, then the cache button').toEqual(['fold', 'mode', 'close', 'cold-2h'])
     expect((await openMenu($, h))[0]?.options, 'the rule options, then the cache choices, three to a page').toEqual(['Ask me each time', 'Never raise', 'Keep warm to 2:00 tomorrow ($0.13)', 'More…'])
   })
@@ -241,7 +241,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface)).toBe('')
     h.stepUsage = { ...BIG_TURN, cache_read_input_tokens: 139_500 }
     await coldOffer(h, d, 't4')
-    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.55')
+    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · now ~$0.01 · cold ~$0.55')
     // Opus at exactly 200K tokens is offered, and so is one token more: the size ceiling is gone. (With Claude's idle compaction
     // on, its default, nothing is offered at 200K: register.idlecompact.test.ts.)
     h.settings.idleCompaction = false
@@ -249,16 +249,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.stepUsage = { ...BIG_TURN, cache_read_input_tokens: 199_500 }
     await coldOffer(h, d, 't5')
     expect(coldLog(h)).toContain('200K tokens on Opus')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     h.stepUsage = { ...BIG_TURN, cache_read_input_tokens: 199_501 }
     await coldOffer(h, d, 't6')
-    expect(await bandText($, surface), 'no ceiling any more').toContain('m · cold ')
+    expect(await bandText($, surface), 'no ceiling any more').toContain('m · now ')
   })
 
   test(`ask: the size bar is the Idle warning amount: over $0.10 offers 20K tokens on Opus (${surface})`, { timeoutMs: 30000, options: { idleWarning: 'over $0.10' } }, async ($, on) => {
     const { h, d } = await coldSession($, on, { usage: { ...BIG_TURN, cache_read_input_tokens: 20_000 } })
     await coldOffer(h, d, 't1')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
   })
 
   test(`ask: Idle warning over $1 skips a $0.55 cold return (${surface})`, { timeoutMs: 30000, options: { idleWarning: 'over $1', cacheTimer: 'off' } }, async ($, on) => {
@@ -329,7 +329,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = NO_CHANGE
     await d.submit('continue')
     await coldOffer(h, d, 't3')
-    expect(await coldRow($), 'the offer is its own row under the prompt\'s').toContain('m · cold ')
+    expect(await coldRow($), 'the offer is its own row under the prompt\'s').toContain('m · now ')
   })
 
   test(`an offered keep-warm time starts at once and counts from the turn's end (${surface})`, { timeoutMs: 30000, options: ASK }, async ($, on) => {

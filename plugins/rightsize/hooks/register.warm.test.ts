@@ -357,7 +357,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     await coldTurn(d, 't1')
     await h.advance(5 * MIN)
-    expect(await coldRow($)).toContain('55m · cold ')
+    expect(await coldRow($)).toContain('55m · now ')
     await d.config('cache', 'off')
     await flush()
     expect(await coldRow($)).toBe('')
@@ -396,7 +396,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await coldTurn(d, 't1')
     expect(h.afters, 'a cache under 1 hour shows the offer at the turn\'s end: the timers are the cold row\'s and the offer\'s, both for the cache going cold, 5 minutes on').toEqual([5 * MIN, 5 * MIN])
     expect(await bandText($, surface)).toBe(
-      '▰▰▰▰▰ 5m · cold 6:05p · return ~$0.72',
+      '▰▰▰▰▰ 5m · now ~$0.03 · cold ~$0.72',
     )
     expect((await bandButtons($)).map(b => b[1]), 'one button').toEqual(['Keep warm to 18:30 ($0.21)', '▾', '⋯', '×'])
     const asks = await openMenu($, h, { Options: 'More…' }, 2)
@@ -619,7 +619,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     h.commandsFail = true
     await coldOffer(h, d, 't1')
-    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · cold 7:00p')
+    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · now ~$0.02 · cold')
     expect(coldLog(h)).toContain('could not list the commands')
   })
 
@@ -646,7 +646,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface), 'no offer and no status at the turn\'s end').toBe('')
     expect(h.asked, 'no question').toEqual([])
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     expect(await bandButtons($)).toEqual([['cold-extend', 'Extend 1hr'], ['cold-wrap', 'Wrap up'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     await h.advance(52 * MIN)
     expect(NOTHING_DONE(h), 'one request at the first expiry: no stretch is on record').toEqual({ forks: 1, submitted: 0, compactions: 0 })
@@ -697,7 +697,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`profiles: the ask value still offers, for Balanced and Economy too, when the row is set to it (${surface})`, { timeoutMs: 30000, options: inProfile('Economy', { beforeCold: 'ask' }).options }, async ($, on) => {
     const { h, d } = await coldSession($, on, { stored: inProfile('Economy', { beforeCold: 'ask' }).stored })
     await coldOffer(h, d, 't1')
-    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · cold 7:00p')
+    expect(await bandText($, surface)).toContain('▰▰▰▰▰ 55m · now ~$0.02 · cold')
     expect((await bandButtons($)).map(b => b[1])[0], 'the keep-warm offer').toMatch(/^Keep warm to /)
     await h.advance(3 * HOUR)
     expect(NOTHING_DONE(h)).toEqual(NONE)
@@ -727,7 +727,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.config('profile', 'Quality')
     await d.config('beforeCold', 'ask')
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     await h.advance(9 * HOUR)
     expect(NOTHING_DONE(h)).toEqual(NONE)
   })
@@ -737,13 +737,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on, { rateLimits: SUB.rateLimits })
     await coldOffer(h, d, 't1')
     // No run has shown the window rate yet: dollars, said to be API-equivalent.
-    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63 API-eq.')
+    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63 API-eq.')
     expect((await bandButtons($)).map(b => b[1]).slice(0, 1)).toEqual(['Keep warm to 20:00 (~$0.03)'])
     expect((await openMenu($, h))[0]?.options.slice(0, 2)).toEqual(['Keep warm to 2:00 tomorrow (~$0.13)', 'Keep warm to 9:00 tomorrow (~$0.24)'])
     // 5% of the window for $1 of one turn, give or take a point: $0.63 is 2.5–3.8%, written in whole percent.
     h.files[LEGACY_RUNS] = `${JSON.stringify({ at: new Date(h.now).toISOString(), kind: 'run', actual: 1, before: { five_hour: 10 }, after: { five_hour: 15 } })}\n`
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · cold 7:05p · return ~4%')
+    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · now ~0.1% · cold ~4%')
     expect((await bandButtons($)).map(b => b[1]).slice(0, 1)).toEqual(['Keep warm to 20:05 (~0.1–0.2%)'])
     expect((await openMenu($, h))[0]?.options.slice(0, 2)).toEqual(['Keep warm to 2:05 tomorrow (~0.5–0.8%)', 'Keep warm to 9:00 tomorrow (~1%)'])
     // Keeping warm says what it cost in the window too.
@@ -814,12 +814,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await coldTurn(d, 't2')
     expect(coldChoices(h), 'no offer was showing: the turn ending logs nothing more').toEqual(['ignored'])
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     // Another turn ends with this offer still showing.
     await coldTurn(d, 't3')
     expect(coldChoices(h), 'a newer turn ended').toEqual(['ignored', 'ignored'])
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     await h.advance(2 * HOUR)
     expect(coldChoices(h), 'the cache went cold').toEqual(['ignored', 'ignored', 'ignored'])
     // A press after that is no second outcome for the same offer.
@@ -847,7 +847,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await history(h, d, ['8h', 'ignored', '8h', '2h', 'ignored', '8h'])
     await coldOffer(h, d, 't1')
     expect(await bandButtons($), 'the one picked most').toEqual([['cold-8h', 'Keep warm to 2:00 tomorrow ($0.13)'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
-    expect(await bandText($, surface), 'the line is the same').toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await bandText($, surface), 'the line is the same').toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     const asks = await openMenu($, h, CACHE_MENU, 2)
     expect(asks.map(a => a.options), 'the others, in the fixed order, without the one on the row').toEqual([
       ['Keep warm to 20:00 ($0.03)', 'Keep warm to 9:00 tomorrow ($0.24)', 'Compact now', 'More…'],
@@ -931,14 +931,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await history(h, d, ['2h', '2h', '2h'])
     await coldOffer(h, d, 't1')
     await pressBand($, 'cold-ask-no')
-    expect(await bandText($, surface), 'the offer, as it was').toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await bandText($, surface), 'the offer, as it was').toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     expect((await bandButtons($))[0]).toEqual(['cold-2h', 'Keep warm to 20:00 ($0.03)'])
     expect(h.sets.filter(x => x.key === 'rightsize.beforeCold')).toEqual([])
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface), 'not asked twice').toContain('m · cold ')
+    expect(await bandText($, surface), 'not asked twice').toContain('m · now ')
     await d.start(surface)
     await coldOffer(h, d, 't3')
-    expect(await bandText($, surface), 'not in the next session').toContain('m · cold ')
+    expect(await bandText($, surface), 'not in the next session').toContain('m · now ')
   })
 
   test(`"Always …?" is asked once whatever happens to it: an ignored question is not asked again (${surface})`, { timeoutMs: 30000, options: ASK }, async ($, on) => {
@@ -947,7 +947,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await coldOffer(h, d, 't1')
     expect(await bandText($, surface)).toBe('Always keep warm 8 hours?')
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     expect(coldChoices(h), 'the question went unanswered: that offer was ignored').toEqual(['ignored'])
   })
 
@@ -955,10 +955,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     await history(h, d, ['2h', '8h', '2h'])
     await coldOffer(h, d, 't1')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     await history(h, d, ['let-go', 'let-go', 'let-go'])
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface), 'Let it go cold has no row value').toContain('m · cold ')
+    expect(await bandText($, surface), 'Let it go cold has no row value').toContain('m · now ')
     await history(h, d, ['2h', '2h', 'ignored', '2h'])
     await coldOffer(h, d, 't3')
     expect(await bandText($, surface), 'ignored offers are no answers: the last 3 answers were 2 hours').toBe('Always keep warm 2 hours?')
@@ -968,7 +968,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     for (let i = 1; i <= 5; i++) {
       await coldOffer(h, d, `t${i}`)
-      expect(await bandText($, surface), `offer ${i}`).toContain('m · cold ')
+      expect(await bandText($, surface), `offer ${i}`).toContain('m · now ')
       await h.advance(2 * HOUR)
     }
     expect(coldChoices(h), 'the cache went cold on every one').toEqual(['ignored', 'ignored', 'ignored', 'ignored', 'ignored'])
@@ -993,14 +993,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await coldOffer(h, d, 't1')
     expect(await bandText($, surface)).toBe('Stop offering to keep the cache warm?')
     await pressBand($, 'cold-ask-no')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     expect(h.sets.filter(x => x.key === 'rightsize.beforeCold')).toEqual([])
     // Still ignoring: no second question, and the offer keeps coming.
     await h.advance(2 * HOUR)
     await coldOffer(h, d, 't2')
     await h.advance(2 * HOUR)
     await coldOffer(h, d, 't3')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     expect(h.stored.beforeCold, 'still the person\'s ask').toBe('ask')
   })
 
@@ -1008,9 +1008,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await coldSession($, on)
     await history(h, d, ['ignored', 'ignored', 'ignored', 'ignored'])
     await coldOffer(h, d, 't1')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
     await history(h, d, ['ignored', 'ignored', 'let-go', 'ignored', 'ignored'])
     await coldOffer(h, d, 't2')
-    expect(await bandText($, surface)).toContain('m · cold ')
+    expect(await bandText($, surface)).toContain('m · now ')
   })
 }

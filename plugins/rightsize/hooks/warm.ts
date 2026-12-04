@@ -296,8 +296,11 @@ export const IDLE_COMPACT_AFTER = 54 * MIN
  * time, never a countdown: the terminal band redraws only on events, so a countdown would go stale. `cost` is the cold cost as
  * the caller writes it ("~$0.40", "~2%"); `percent` is how full the conversation is, left out when the window is not known.
  */
-export function timerText(o: { coldAt: number; cost: string; percent?: number; bar?: string }) {
-  return `${o.bar ? `${o.bar} ` : ''}cold ${clockShort(o.coldAt)} · return ${o.cost}`
+export function timerText(o: { coldAt: number; cost: string; percent?: number; bar?: string; warm?: string }) {
+  const bar = o.bar ? `${o.bar} ` : ''
+  // `warm`: what replying now costs, beside what coming back cold costs.
+  if (o.warm) return `${bar}now ${o.warm} · cold ${clockShort(o.coldAt)} ${o.cost}`
+  return `${bar}cold ${clockShort(o.coldAt)} · return ${o.cost}`
 }
 
 /** The context share shows on the Cache row only from this percent: below it, compacting saves little (the first context-warning step). */
@@ -333,7 +336,9 @@ export function idleCompactDoneText(o: { at: number; percent?: number }) {
  * is warm, and the clock time in brackets stays true however long the row shows. `cost` is the cold cost as the caller
  * writes it ("about $1.10", "~2%"). On a 5-minute cache it adds where keeping warm stops paying, also as a clock time.
  */
-export function offerText(o: { ttl: number; endedAt: number; cost: string; breakEven: number; now: number }) {
+export function offerText(o: { ttl: number; endedAt: number; cost: string; breakEven: number; now: number; warm?: string }) {
+  // `warm`: what replying now costs; the countdown already says when, so the clock goes.
+  if (o.warm) return `${offerCountdown(o).text} · now ${o.warm} · cold ${o.cost}`
   return `${offerCountdown(o).text} · cold ${clockShort(o.endedAt + o.ttl)} · return ${o.cost}`
 }
 

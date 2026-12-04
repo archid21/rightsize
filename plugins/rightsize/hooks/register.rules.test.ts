@@ -433,7 +433,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     expect(h.asked, 'nothing is asked: the profile decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '', 'no rule is set, so the profile decides').toContain('Lowering: no rule set, the default decides (lower automatically)')
-    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule · default\n/)
     // A new session keeps the other rule.
     await d.start(surface)
     expect(await settingsText(d)).toContain('Raising: raise automatically')
@@ -443,7 +443,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const setRaiseFromBand = async ($: unknown, h: ReturnType<typeof engine>, d: ReturnType<typeof drive>, answers: Record<string, string> = {}) => {
     h.rating = RAISE_HIGH
     await d.submit(DEBUG)
-    h.answers = { Options: 'Never raise', ...answers }
+    h.answers = { 'Why?': 'Never raise', ...answers }
     const before = h.asked.length
     const ui = await mount($, surface)
     await ui.press({ key: 'mode' })

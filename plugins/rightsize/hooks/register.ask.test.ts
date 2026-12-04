@@ -285,7 +285,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(q?.blocks, 'never holds anything').toBeUndefined()
     expect(h.forks.length, 'nothing runs by itself while it waits').toBe(0)
     expect(h.sleeps, 'no wait on the Question wait').not.toContain(30_000)
-    expect(await bandText($, surface), 'the Cache timer row stays').toContain('return ~$')
+    expect(await bandText($, surface), 'the Cache timer row stays').toContain('now ~$')
   })
 
   test(`Cache Ask: Keep warm starts keeping warm, with no further question (${surface})`, { timeoutMs: 30000, options: KEEP.options }, async ($, on) => {
@@ -358,7 +358,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h } = await warmSession($, on, withRows({ cacheMode: 'Off' }).stored, { whatsnext: true })
     expect(onBand(h)).toBeNull()
     expect(h.asked).toEqual([])
-    expect(await bandText($, surface), 'the timer line is still there').toContain('return ~$')
+    expect(await bandText($, surface), 'the timer line is still there').toContain('now ~$')
     await h.advance(2 * HOUR)
     expect(h.forks.length, 'no keep warm').toBe(0)
     expect(h.submitted, 'no handoff note').toEqual([])

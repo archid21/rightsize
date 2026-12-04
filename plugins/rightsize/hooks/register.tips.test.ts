@@ -822,7 +822,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   /** Presses ⋯ and picks a mark from the menu (the marks are menu entries now): the menu is the first list asked, under "Options". */
   const markFromMenu = async ($: unknown, h: ReturnType<typeof engine>, label?: string) => {
-    h.answers = label ? { Options: label } : {}
+    h.answers = label ? { Options: label, 'Why?': label } : {}
     const before = h.asked.length
     const ui = await mount($, surface)
     await ui.press({ key: 'mode' })
@@ -846,7 +846,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t1')
     await settle()
     expect(await buttons($), 'no hand-off happened').toEqual(['fold', 'mode', 'close'])
-    expect((await markFromMenu($, h)).flatMap(a => a.options), 'no marks in the menu either').not.toContain('Mark this 👍 (right call)')
+    expect((await markFromMenu($, h)).flatMap(a => a.options), 'no marks in the menu either').not.toContain('👍 Right call')
 
     await d.submit(SEARCH)
     await d.step('t2', 0)
@@ -857,8 +857,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface)).toMatch(/^Sent to Haiku: /)
     expect(await buttons($), '👍 and 👎 are not buttons; the undo stays after the result row').toEqual(['stay', 'fold', 'mode', 'close'])
 
-    const asks = await markFromMenu($, h, 'Mark this 👎 (wrong call)')
-    expect(asks[0]?.options, 'the marks are menu entries').toEqual(expect.arrayContaining(['Mark this 👍 (right call)', 'Mark this 👎 (wrong call)']))
+    const asks = await markFromMenu($, h, '👎 Wrong call')
+    expect(asks[0]?.options, 'the marks are menu entries').toEqual(expect.arrayContaining(['👍 Right call', '👎 Wrong call']))
     expect(last(h.toasts)).toBe('Rightsize: thanks — this tunes its choices on this machine.')
     const lines = runLines(h)
     const handOff = lines.filter(l => l.kind === 'run').find(l => l.route === 'delegate:haiku') as { id: string } | undefined
@@ -868,7 +868,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(feedback[0]).toMatchObject({ kind: 'feedback', session: 'sess-1', ref: handOff?.id, value: 'down' })
     expect(typeof feedback[0]?.at).toBe('string')
     expect(await bandText($, surface), 'the band itself stays').toMatch(/^Sent to Haiku: /)
-    expect((await markFromMenu($, h)).flatMap(a => a.options), 'the marks go once given').not.toContain('Mark this 👍 (right call)')
+    expect((await markFromMenu($, h)).flatMap(a => a.options), 'the marks go once given').not.toContain('👍 Right call')
     // Nothing leaves the machine: no fetch beyond the price check, and the line is only in the run log.
     expect(h.fetches).toBeLessThanOrEqual(1)
     // One hit (no rework) and one 👎, both Haiku's.
@@ -890,8 +890,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await settle()
     expect(await buttons($), '👍 and 👎 are not buttons').toEqual(['retry', 'fold', 'mode', 'close'])
 
-    const asks = await markFromMenu($, h, 'Mark this 👍 (right call)')
-    expect(asks[0]?.options, 'the marks are menu entries').toEqual(expect.arrayContaining(['Mark this 👍 (right call)', 'Mark this 👎 (wrong call)']))
+    const asks = await markFromMenu($, h, '👍 Right call')
+    expect(asks[0]?.options, 'the marks are menu entries').toEqual(expect.arrayContaining(['👍 Right call', '👎 Wrong call']))
     const run = runLines(h).find(l => l.kind === 'run') as { id: string; change: string }
     expect(run.change).toBe('lower')
     expect(runLines(h).filter(l => l.kind === 'feedback')).toMatchObject([{ ref: run.id, value: 'up', session: 'sess-1' }])
@@ -902,7 +902,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     await d.step('t2')
     await d.complete('t2')
-    await markFromMenu($, h, 'Mark this 👎 (wrong call)')
+    await markFromMenu($, h, '👎 Wrong call')
     const ids = runLines(h).filter(l => l.kind === 'run').map(l => l.id)
     expect(new Set(ids).size, 'two runs, two ids').toBe(2)
     expect(runLines(h).filter(l => l.kind === 'feedback').map(l => [l.ref, l.value])).toEqual([[ids[0], 'up'], [ids[1], 'down']])
@@ -935,7 +935,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(DEBUG)
     const text = await bandText($, surface)
     expect(text).toBe('Sent to Haiku: small helper with tests')
-    expect(await menuQuestion($, h, surface), 'a fresh log: the research alone, in the menu').toMatch(/^Why: small helper with tests \(confidence low, [^;]+; Cheaper model rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface), 'a fresh log: the research alone, in the menu').toMatch(/^Small helper with tests\.\nLow confidence · [^\n]+ · Cheaper model rule · default\n/)
     expect(await buttons($), 'the rule buttons are in the ⋯ menu').toEqual(['stay', 'fold', 'mode', 'close'])
 
     const ui = await mount($, surface)
@@ -1028,7 +1028,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'mode' })
     await untilAsked(h, before)
     await ui.unmount()
-    expect(h.asked.at(-1)?.question).toMatch(/^Why: one function lookup \(confidence (high|medium), 12 of your tasks, \d+% missed; Lowering rule; the default decided\)\. .*Options for this band\. /)
+    expect(h.asked.at(-1)?.question).toMatch(/^One function lookup\.\n(High|Medium) confidence · 12 tasks · \d+% missed · Lowering rule · default\n/)
   })
 
   // The record steers the next decisions: a model the rater has often got wrong gets no lowering.

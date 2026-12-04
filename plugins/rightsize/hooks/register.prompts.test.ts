@@ -15,7 +15,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.asked, 'no Lowering question: the profile decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Lowering: no rule set, the default decides (lower automatically)')
     expect(await bandText($, surface)).toBe('Effort medium → low: one function lookup')
-    expect(await menuQuestion($, h, surface), 'the ⋯ menu says who decided, once').toMatch(/^Why: one function lookup \(.*Lowering rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface), 'the ⋯ menu says who decided, once').toMatch(/^One function lookup\.\n.*Lowering rule · default\n/)
     await d.step('t1', 0)
     expect(last(h.sent)?.effort, 'runs low').toBe('low')
     await d.step('t1', 5)
@@ -75,7 +75,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(DEBUG)
     expect(h.asked, 'no Raising question: the default decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Raising: no rule set, the default decides (raise automatically)')
-    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule · default\n/)
     await d.step('t1')
     expect(last(h.sent)?.effort).toBe('high')
     await d.complete('t1')
@@ -98,7 +98,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = '{"level":"xhigh","model":"same","type":"review"}'
     await d.submit(DEBUG)
     expect(h.asked.length).toBe(0)
-    expect(await menuQuestion($, h, surface), 'the menu says it again in a new session').toMatch(/Raising rule; the default decided\)/)
+    expect(await menuQuestion($, h, surface), 'the menu says it again in a new session').toMatch(/Raising rule · default\n/)
     await d.step('t4')
     expect(last(h.sent)?.effort).toBe('xhigh')
     await d.complete('t4')
@@ -162,7 +162,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(turn.map(s => s.effort), 'at high').toEqual(['high', 'high'])
     await d.complete('t1')
     expect(await bandText($, surface)).toMatch(/^Review ran on Opus(: .+)?$/)
-    expect(await menuQuestion($, h, surface)).toMatch(/Stronger model rule; the default decided\)\. \$[\d.]+ vs ~\$[\d.]+ on Sonnet\./)
+    expect(await menuQuestion($, h, surface)).toMatch(/Stronger model rule · default\n\$[\d.]+ vs ~\$[\d.]+ on Sonnet\./)
 
     // The next prompt goes back to the session's model and level.
     h.rating = NO_CHANGE
@@ -357,7 +357,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(SEARCH)
     expect(h.asked, 'no Cheaper question: the Balanced profile sends it on its own').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Cheaper model: no rule set, the default decides (always send)')
-    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule · default\n/)
     const note = last(h.submitted)?.context?.join('\n') ?? ''
     expect(note).toContain('model "haiku"')
     expect(note).toContain('finish the task yourself')
@@ -1377,7 +1377,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = LOWER
     await d.submit(LOOKUP)
     expect(await bandText($, surface), 'what was done and why').toBe('Effort medium → low: one function lookup')
-    expect(await menuQuestion($, h, surface), 'how confident and who decided are in the menu').toMatch(/^Why: one function lookup \(confidence low, [^;]+; Lowering rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface), 'how confident and who decided are in the menu').toMatch(/^One function lookup\.\nLow confidence · [^\n]+ · Lowering rule · default\n/)
     const ui = await mount($, surface)
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key), '👍 and 👎 are in the ⋯ menu now, not buttons').toEqual(['retry', 'fold', 'mode', 'close'])
 
@@ -1405,11 +1405,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = HIGH
     await d.submit(DEBUG)
     expect(await bandText($, surface)).toMatch(/^Effort medium → high/)
-    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule · default\n/)
     expect(h.asked, 'nothing asked yet').toEqual([])
     const ui = await mount($, surface)
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key), 'no marks on a raise').toEqual(['fold', 'mode', 'close'])
-    h.answers = { Options: 'Ask me each time' }
+    h.answers = { 'Why?': 'Ask me each time' }
     let asked = h.asked.length
     await ui.press({ key: 'mode' })
     await untilAsked(h, asked)
@@ -1421,7 +1421,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1')
     await d.complete('t1')
     await settle()
-    expect(h.asked.map(a => a.header), 'nothing else is asked when the turn ends').toEqual(['Options'])
+    expect(h.asked.map(a => a.header), 'nothing else is asked when the turn ends').toEqual(['Why?'])
     // Dismissing the menu (no answer) does nothing.
     h.answers = {}
     asked = h.asked.length

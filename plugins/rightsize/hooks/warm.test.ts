@@ -146,6 +146,14 @@ test('the offer text counts the minutes left and names the clock time the cache 
   )
 })
 
+test('with a warm cost, the cache rows pair replying now with coming back cold', async () => {
+  const one = { ttl: HOUR, endedAt: local(15, 13, 55), cost: '~$0.63', breakEven: 0, warm: '~$0.02' }
+  expect(offerText({ ...one, now: local(15, 14, 13) }), 'the countdown says when; no clock').toBe('▰▰▰▰▱ 42m · now ~$0.02 · cold ~$0.63')
+  expect(offerText({ ...one, now: local(15, 14, 13), warm: '~0%', cost: '~2%' })).toBe('▰▰▰▰▱ 42m · now ~0% · cold ~2%')
+  const bar = '▰'.repeat(COLD_BAR_CELLS)
+  expect(timerText({ coldAt: local(5, 19), cost: '~$0.16', warm: '~$0.01', bar }), 'no countdown: the clock stays beside cold').toBe(`${bar} now ~$0.01 · cold 7:00p ~$0.16`)
+})
+
 test('keep-warm buttons: clock times counted from the turn end, in API and subscription words; one button per end minute', async () => {
   const o = { ttl: HOUR, endedAt: local(15, 14), cold: 0.63, ping: 0.016, startMinutes: 9 * 60 }
   const sub = (d: number) => `~${(d * 2).toFixed(1)}% usage`

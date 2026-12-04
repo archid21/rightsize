@@ -5,7 +5,7 @@ import { bandKindOf } from './register'
 // The band's fold: one button, ▾ to fold and ▴ to unfold, remembered in the store. A folded band is one line: the
 // summary, a marker for a waiting question, the question's own buttons, then ▴ ⋯ ×.
 
-const COLD = '▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63'
+const COLD = '▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63'
 const COLD_TONE = { text: '▰▰▰▰▰ 55m', color: 'success' }
 
 type Texts = { text: string; color?: string }[]

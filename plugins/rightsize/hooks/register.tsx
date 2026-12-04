@@ -2722,8 +2722,13 @@ type MenuChoice = { rule: string } | { cold: string } | { tip: string } | { cach
 /** The ⋯ menu's first line, text and not an action: `Why: one function lookup (confidence low, 12 of your tasks, 4% missed; Lowering rule; the default decided). `. Empty when the band has no reason or confidence. */
 export function menuWhy(band: Pick<Band, 'why' | 'sure' | 'rule' | 'decidedBy'>) {
   if (!band.why && !band.sure && !band.decidedBy) return ''
-  const parts = [band.sure, band.rule ? `${RULE_NAME[band.rule]} rule` : '', band.decidedBy].filter(Boolean)
-  return `Why: ${band.why ?? 'no reason given'}${parts.length ? ` (${parts.join('; ')})` : ''}. `
+  const why = (band.why ?? 'no reason given').trim().replace(/[.\s]+$/, '')
+  // "confidence low, 12 of your tasks, 4% missed" → "Low confidence · 12 tasks · 4% missed"
+  const sure = band.sure?.match(/^confidence (\w+)(?:, (.*))?$/)
+  const sureParts = sure ? [`${sure[1]![0]!.toUpperCase()}${sure[1]!.slice(1)} confidence`, ...(sure[2] ?? '').split(', ').filter(Boolean).map(x => x.replace(/ of your tasks$/, ' tasks'))] : band.sure ? [band.sure] : []
+  const decided = band.decidedBy?.replace(/^the default decided$/, 'default').replace(/ decided$/, '')
+  const parts = [...sureParts, band.rule ? `${RULE_NAME[band.rule]} rule` : '', decided ?? ''].filter(Boolean)
+  return `${why[0]!.toUpperCase()}${why.slice(1)}.\n${parts.length ? `${parts.join(' · ')}\n` : ''}`
 }
 
 const MENU_NOTE = 'Dollar amounts on a subscription are API-equivalent: what the same use would cost on the API.'
@@ -2735,14 +2740,15 @@ async function bandMenu($: EngineInterface, band: Band) {
   const have = rule ? (await choices($))[rule] : undefined
   // The marks come first on a result band (they are what the band is for), then the rules, the cache choices and the band setting.
   const own: (readonly [string, MenuChoice])[] = []
-  if (band.rate) own.push(['Mark this 👍 (right call)', { rate: 'up' }], ['Mark this 👎 (wrong call)', { rate: 'down' }])
+  if (band.rate) own.push(['👍 Right call', { rate: 'up' }], ['👎 Wrong call', { rate: 'down' }])
   if (rule) for (const [value, label] of RULES[rule]) if (value !== have) own.push([label, { rule: value }])
   if (band.tip) own.push(['Stop suggesting', { tip: band.tip }])
   const cache: (readonly [string, MenuChoice])[] = (band.coldMore ?? []).map(c => [c.label, { cold: c.id }])
   const mode: readonly [string, MenuChoice] = ['When the band shows…', { mode: true }]
   const all = [...own, ...cache, mode]
-  const header = 'Options'
-  const question = `${menuWhy(band)}${band.detail ? `${band.detail} ` : ''}Options for this band. ${MENU_NOTE}`
+  const why = menuWhy(band)
+  const header = why ? 'Why?' : 'Options'
+  const question = `${why}${band.detail ? `${band.detail} ` : ''}${why ? '' : 'Options for this band. '}${billing === 'api' ? '' : MENU_NOTE}`
   // $.ui.ask takes 4 options at most: a longer list is paged, three at a time with More….
   const v = await pickFrom($, { header, question, options: all }, header, 'More options')
   if (!v) return
@@ -3406,6 +3412,9 @@ function usageCostText(d: number, rates: Awaited<ReturnType<typeof windowPerDoll
 }
 
 /** What coming back cold costs, for the band's offer: "about $1.10" on the API; on a subscription "~2%" once runs show the rate, else the dollars, labelled. */
+/** What replying now, on a warm cache, costs: one read of the conversation, in the cold cost's words. */
+const warmCostText = (c: Pick<ColdTurn, 'tier' | 'context'>, rates: Awaited<ReturnType<typeof windowPerDollar>>) => coldCostText(pingCost(prices[c.tier], c.context), rates).replace(/^~under /, '<').replace(/ API-eq\.$/, '')  // the cold cost beside it carries the label
+
 function coldCostText(d: number, rates: Awaited<ReturnType<typeof windowPerDollar>>) {
   if (billing === 'api') return `~${money(d)}`
   return rates === undefined ? `~${money(d)} API-eq.` : bandShareShort(shareOf(d, rates))
@@ -4681,7 +4690,7 @@ const TIMER_HANDOFF: ColdButton = { id: 'handoff', label: 'Save Handoff' }
 const COLD_FRESH: ColdButton = { id: 'fresh', label: 'Clear chat' }
 
 /** What the timer row's bar is drawn from, so the 3-second timer can redraw it as the cache life runs down (P-84). Null on the idle-compact line. */
-let timerArgs: { coldAt: number; cost: string; percent?: number } | null = null
+let timerArgs: { coldAt: number; cost: string; warm?: string; percent?: number } | null = null
 
 /** The idle-compact row as drawn, so the 3-second timer can turn it to the past tense once `at` has passed. Null on every other row. */
 let idleArgs: { at: number; percent?: number } | null = null
@@ -4712,7 +4721,7 @@ async function tickTimer($: EngineInterface) {
   const text = timerText({ ...a, bar: b.bar })
   if (text === row.text) return
   if (!timerIsOn((await $.state.get(BAND).catch(() => undefined))?.value)) return
-  timerRow = { ...row, text, lead: `${timerText({ coldAt: a.coldAt, cost: a.cost, bar: b.bar })}.` }
+  timerRow = { ...row, text, lead: `${timerText({ coldAt: a.coldAt, cost: a.cost, warm: a.warm, bar: b.bar })}.` }
   await showCold($, text, row.buttons, true, undefined, undefined, { text: b.bar, color: b.tone })
 }
 
@@ -4747,9 +4756,10 @@ async function showTimer($: EngineInterface, turn: ColdTurn, idleCompact: boolea
     const coldAt = turn.endedAt + cacheTtl
     const b = coldBar(coldAt, await $.clock.now(), cacheTtl)
     tone = { text: b.bar, color: b.tone }
-    text = timerText({ coldAt, cost, bar: b.bar, ...pctPart })
-    lead = timerText({ coldAt, cost, bar: b.bar })
-    timerArgs = { coldAt, cost, ...pctPart }
+    const warm = warmCostText(turn, rates).replace(/^about /, '~')
+    text = timerText({ coldAt, cost, warm, bar: b.bar, ...pctPart })
+    lead = timerText({ coldAt, cost, warm, bar: b.bar })
+    timerArgs = { coldAt, cost, warm, ...pctPart }
   }
   lead = `${lead}.`
   const buttons = [...(compactOff() ? [] : [TIMER_COMPACT]), ...(turn.whatsnext ? [TIMER_HANDOFF] : [])]
@@ -5075,7 +5085,7 @@ async function offerCold($: EngineInterface, turn: ColdTurn) {
   const usual = usualStart(runLog, now)
   const warmChoices = keepWarmChoices({ ttl: cacheTtl, endedAt: turn.endedAt, cold: turn.cold, ping, startMinutes: usual.minutes, tag: d => (billing === 'subscription' && rates ? bandShareText(shareOf(d, rates)) : costTag(d, billing === 'subscription', rates)) })
   for (const c of warmChoices) if (c.endsAt !== undefined) turn.ends[c.id] = c.endsAt
-  const args = { ttl: cacheTtl, endedAt: turn.endedAt, cost: coldCostText(turn.cold, rates), breakEven: breakEvenMs(turn.cold, ping, cacheTtl) }
+  const args = { ttl: cacheTtl, endedAt: turn.endedAt, cost: coldCostText(turn.cold, rates), warm: warmCostText(turn, rates), breakEven: breakEvenMs(turn.cold, ping, cacheTtl) }
   const text = offerText({ ...args, now })
   const all: ColdButton[] = [
     ...warmChoices.map(c => ({ id: c.id, label: c.label })),
@@ -5346,7 +5356,7 @@ type Pays = {
   stretches: Stretch[]
   paused: boolean
   /** What the countdown row is made of, and the text it last showed. */
-  args?: { ttl: number; cost: string; breakEven: number }
+  args?: { ttl: number; cost: string; warm?: string; breakEven: number }
   text?: string
 }
 let pays: Pays | null = null
@@ -5384,7 +5394,7 @@ function armPays($: EngineInterface, p: Pays) {
 /** The cache row's text and button, from what it is made of; the minute it shows moves on with `now`. */
 function paysLine(p: Pays, now: number) {
   const a = p.args as NonNullable<Pays['args']>
-  return offerText({ ttl: a.ttl, endedAt: p.refreshed, cost: a.cost, breakEven: a.breakEven, now })
+  return offerText({ ttl: a.ttl, endedAt: p.refreshed, cost: a.cost, warm: a.warm, breakEven: a.breakEven, now })
 }
 
 /** Puts the stretch's row on the band: the countdown with Extend, or "Warm until …" once Extend was pressed. */
@@ -5409,7 +5419,7 @@ async function showPaysRow($: EngineInterface, p: Pays) {
   } else {
     const rates = billing === 'subscription' ? await windowPerDollar($) : undefined
     p.w.rates = rates
-    p.args = { ttl: cacheTtl, cost: coldCostText(p.c.cold, rates), breakEven: 0 }
+    p.args = { ttl: cacheTtl, cost: coldCostText(p.c.cold, rates), warm: warmCostText(p.c, rates), breakEven: 0 }
     p.row = 'countdown'
     await showPays($, p)
   }

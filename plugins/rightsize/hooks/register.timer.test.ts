@@ -11,7 +11,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const EVENING = new Date(2027, 0, 15, 18, 0, 0, 0).getTime()
   /** A turn that leaves the conversation at exactly `tokens` (BIG_TURN's 500 other tokens counted). */
   const turnOf = (tokens: number) => ({ ...BIG_TURN, cache_read_input_tokens: tokens - 500 })
-  const LOW = '▰▰▰▰▰ cold 7:00p · return ~$0.16'
+  const LOW = '▰▰▰▰▰ now <$0.01 · cold 7:00p ~$0.16'
 
   type Over = {
     tokens?: number
@@ -103,19 +103,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`timer: a bigger conversation shows its own cost and percent; a turn that ran under the same row replaces it (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 100_000 })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.78')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.78')
   })
 
   test(`timer: it shows on Sonnet too, at any size (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { model: 'claude-sonnet-5-5' })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰ cold 7:00p · return ~\$0\.\d\d$/)
+    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰ now [^ ]+ · cold 7:00p ~\$0\.\d\d$/)
   })
 
   test(`timer: on a subscription with no usage record yet, the cost is labelled API-equivalent (${surface})`, { timeoutMs: 30000, options: { billing: 'subscription' } }, async ($, on) => {
     const { d } = await session($, on, { stored: { billing: 'subscription' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.16 API-eq.')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ now <$0.01 · cold 7:00p ~$0.16 API-eq.')
   })
 
   test(`timer: a subagent's turn end draws nothing (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
@@ -134,15 +134,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit('continue')
     expect((await cacheRow($)).text).toBe('')
     await turn(d, 't2')
-    expect((await cacheRow($)).text, 'counted from the new turn\'s end').toBe('▰▰▰▰▰ cold 7:10p · return ~$0.16')
+    expect((await cacheRow($)).text, 'counted from the new turn\'s end').toBe('▰▰▰▰▰ now <$0.01 · cold 7:10p ~$0.16')
   })
 
   test(`timer: the bar redraws as the cache life runs down, while the clock time stays (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { h, d } = await session($, on)
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.16')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ now <$0.01 · cold 7:00p ~$0.16')
     await h.advance(30 * MIN)
-    expect((await cacheRow($)).text, 'half the hour gone: 5 of 10 cells').toBe('▰▰▰▱▱ cold 7:00p · return ~$0.16')
+    expect((await cacheRow($)).text, 'half the hour gone: 5 of 10 cells').toBe('▰▰▰▱▱ now <$0.01 · cold 7:00p ~$0.16')
   })
 
   test(`timer: Cache timer off hides the line (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
@@ -157,7 +157,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(d, 't1')
     expect((await cacheRow($)).text).toBe('')
     await h.advance(5 * MIN)
-    expect((await cacheRow($)).text).toContain('55m · cold ')
+    expect((await cacheRow($)).text).toContain('55m · now ')
   })
 
   test(`timer: Cache off hides everything, the timer too (${surface})`, { timeoutMs: 30000, options: { cache: 'off' } }, async ($, on) => {
@@ -193,10 +193,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`row: the keep-warm offer replaces the timer line when it shows, 5 minutes after the turn on a 1-hour cache (${surface})`, { timeoutMs: 30000, options: { beforeCold: 'ask' } }, async ($, on) => {
     const { h, d } = await session($, on, { tokens: 80_500, stored: { beforeCold: 'ask' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text, 'the timer until then').toBe('▰▰▰▰▰ cold 7:00p · return ~$0.63')
+    expect((await cacheRow($)).text, 'the timer until then').toBe('▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.63')
     await h.advance(5 * MIN)
     const r = await cacheRow($)
-    expect(r.text).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(r.text).toBe('▰▰▰▰▰ 55m · now ~$0.02 · cold ~$0.63')
     expect(r.rows).toBe(1)
   })
 
@@ -204,7 +204,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { tokens: 120_000, contextTokens: 120_000 })
     await turn(d, 't1')
     const r = await cacheRow($)
-    expect(r.text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.94. Context is 60% full (120K of 200K tokens). A compact now makes every later turn cheaper.')
+    expect(r.text).toBe('▰▰▰▰▰ now ~$0.02 · cold 7:00p ~$0.94. Context is 60% full (120K of 200K tokens). A compact now makes every later turn cheaper.')
     expect(r.rows, 'one Cache row').toBe(1)
     expect(r.buttons.filter(b => String(b[0]).startsWith('cold-')), 'the context warning\'s own Compact now, no second one').toEqual([['cold-size-compact', 'Compact Now']])
     expect(logOf(h)).toContain('context warning: shown at 60%')
@@ -248,13 +248,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`idle compact: below the threshold the row is the usual timer (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 150_000 })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ now [^ ]+ · cold 7:00p/)
   })
 
   test(`idle compact: with idle compaction off in Claude Code the row is the usual timer (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 250_000, window: 1_000_000, settings: { idleCompaction: false } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ now [^ ]+ · cold 7:00p/)
   })
 
   // ---- The cold-compact tip on every path -------------------------------------------------------------------
@@ -284,7 +284,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`tip: with Before the cache goes cold off, the tip still shows when the cache goes cold (${surface})`, { timeoutMs: 30000, options: { beforeCold: 'off' } }, async ($, on) => {
     const { h, d } = await session($, on, { tokens: BIG, stored: { beforeCold: 'off' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ now [^ ]+ · cold 7:00p/)
     await h.advance(HOUR + MIN)
     expect((await cacheRow($)).text).toContain(TIP)
   })

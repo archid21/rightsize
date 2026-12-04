@@ -488,7 +488,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface), 'Lowering is the person\'s: the default did not decide it').not.toContain('decided')
     h.rating = RAISE_FEATURE
     await d.submit(DEBUG)
-    expect(await menuQuestion($, h, surface), 'Raising is decided by the default: said in the menu').toMatch(/Raising rule; the default decided\)\. /)
+    expect(await menuQuestion($, h, surface), 'Raising is decided by the default: said in the menu').toMatch(/Raising rule · default\n/)
     expect(h.files[LOG_PATH] ?? '').toContain('Raising: no rule set, the default decides (raise automatically)')
     await d.submit(DEBUG)
     expect(h.asked, 'nothing is asked').toEqual([])
@@ -498,7 +498,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t3')
     await d.complete('t3')
     await d.submit(DEBUG)
-    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule · default\n/)
     expect(h.store.choices, 'nothing saved').toBeUndefined()
   })
 
@@ -513,7 +513,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     expect(h.asked.map(a => a.header), 'Lowering is ask: the Effort dialog').toEqual(['Effort'])
     expect(h.files[LOG_PATH] ?? '').toContain('Lowering: no rule set, Changes: Ask decides (ask me)')
-    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule; Changes: Ask decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule · Changes: Ask\n/)
     await d.step('t1')
     expect(last(h.sent)?.effort, 'answered Lower for this prompt').toBe('low')
     expect(h.store.choices, 'nothing saved').toBeUndefined()
@@ -531,7 +531,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.asked.map(a => a.header), 'Cheaper model is ask: the Subagent dialog').toEqual(['Subagent'])
     expect(h.files[LOG_PATH] ?? '').toContain('Cheaper model: no rule set, Changes: Ask decides (ask first)')
     expect(handedTo(h), 'answered yes').toBe('haiku')
-    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule; Changes: Ask decided\)\. /)
+    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule · Changes: Ask\n/)
   })
 
   test(`Ask before changing on: Raising asks too, and a rule row you set still wins for its case (${surface})`, { timeoutMs: 30000, options: withRows({ changes: 'Ask', raiseRule: 'raise automatically' }).options }, async ($, on) => {

@@ -160,7 +160,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
         await c.d.complete(t)
         // Keep warm while it pays is the default: its countdown row (with Extend 1hr) shows 5 minutes after a big turn; with Cache off there is none.
         await c.h.advance(5 * 60_000)
-        return /^▰+▱* \d+m · cold /.test(await bandText(c.$, c.surface))
+        return /^▰+▱* \d+m · now /.test(await bandText(c.$, c.surface))
       },
       set: false,
       def: true,
@@ -175,7 +175,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
         await c.d.step(t)
         await c.d.complete(t)
         // The timer line is on the Cache row after every main turn; with the row off it is not.
-        return (await bandText(c.$, c.surface)).startsWith('▰▰▰▰▰ cold ')
+        return (await bandText(c.$, c.surface)).startsWith('▰▰▰▰▰ now ')
       },
       set: false,
       def: true,
@@ -292,7 +292,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
         await c.d.complete(t)
         // Keep warm while it pays is the default: its countdown row shows 5 minutes after a big turn; with the row off there is none.
         await c.h.advance(5 * 60_000)
-        return /^▰+▱* \d+m · cold /.test(await bandText(c.$, c.surface))
+        return /^▰+▱* \d+m · now /.test(await bandText(c.$, c.surface))
       },
       set: false,
       def: true,

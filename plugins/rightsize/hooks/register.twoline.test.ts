@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { CAL_STORE } from './cost'
-import { DEBUG, FREE_SWITCHES, LOOKUP, REVIEW, SEARCH, bandText, drive, engine, mount, untilAsked } from './testkit'
+import { type Found, DEBUG, FREE_SWITCHES, LOOKUP, REVIEW, SEARCH, bandText, drive, engine, mount, untilAsked } from './testkit'
 import { WHY_MAX, menuWhy, whyFull, whyShort } from './register'
 
 // P-97 (ADR 0107): when rightsize changed something the Prompt row is two lines. Line 1 says what it did and why, the same before
@@ -20,12 +20,12 @@ test('whyFull and whyShort: lowercase first letter, no final period, 40 characte
 })
 
 test('menuWhy: the reason, then confidence, the rule and who decided; nothing without a reason or confidence', () => {
-  expect(menuWhy({ why: 'one function lookup', sure: 'confidence low, 12 of your tasks, 4% missed', rule: 'lower', decidedBy: 'the default decided' })).toBe('Why: one function lookup (confidence low, 12 of your tasks, 4% missed; Lowering rule; the default decided). ')
-  expect(menuWhy({ why: 'one function lookup', rule: 'lower' })).toBe('Why: one function lookup (Lowering rule). ')
-  expect(menuWhy({ why: 'subtle bug hunt', rule: 'up', decidedBy: 'Changes: Ask decided' })).toBe('Why: subtle bug hunt (Stronger model rule; Changes: Ask decided). ')
-  expect(menuWhy({ sure: 'confidence low, 0 of your tasks', rule: 'lower' })).toBe('Why: no reason given (confidence low, 0 of your tasks; Lowering rule). ')
+  expect(menuWhy({ why: 'one function lookup', sure: 'confidence low, 12 of your tasks, 4% missed', rule: 'lower', decidedBy: 'the default decided' })).toBe('One function lookup.\nLow confidence · 12 tasks · 4% missed · Lowering rule · default\n')
+  expect(menuWhy({ why: 'one function lookup', rule: 'lower' })).toBe('One function lookup.\nLowering rule\n')
+  expect(menuWhy({ why: 'subtle bug hunt', rule: 'up', decidedBy: 'Changes: Ask decided' })).toBe('Subtle bug hunt.\nStronger model rule · Changes: Ask\n')
+  expect(menuWhy({ sure: 'confidence low, 0 of your tasks', rule: 'lower' })).toBe('No reason given.\nLow confidence · 0 tasks · Lowering rule\n')
   expect(menuWhy({ rule: 'lower' })).toBe('')
-  expect(menuWhy({ rule: 'raise', decidedBy: 'the default decided' })).toBe('Why: no reason given (Raising rule; the default decided). ')
+  expect(menuWhy({ rule: 'raise', decidedBy: 'the default decided' })).toBe('No reason given.\nRaising rule · default\n')
 })
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -200,6 +200,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'mode' })
     await untilAsked(h, before)
     await ui.unmount()
-    expect(h.asked.at(-1)?.question).toMatch(/^Why: one function lookup \(confidence low, [^;]+; Lowering rule; the default decided\)\. .*Options for this band\. /)
+    expect(h.asked.at(-1)?.question).toMatch(/^One function lookup\.\nLow confidence · [^\n]+ · Lowering rule · default\n/)
+    expect(h.asked.at(-1)?.question).not.toContain('Options for this band')
+    expect(h.asked.at(-1)?.header).toBe('Why?')
+  })
+
+  test(`the only row: the ▾ ⋯ × buttons sit beside the text, not in its wrapping line, so a long line 1 keeps them on line 1 (${surface})`, { timeoutMs: 30000, options: OPTS }, async ($, on) => {
+    const h = engine(on, HIGH_OPUS)
+    const d = drive($, h)
+    await warmUp(d)
+    h.rating = BIG_LOWER
+    await d.submit(LOOKUP)
+    const ui = await mount($, surface)
+    type Node = Found & { props?: Found['props'] & { flexWrap?: string; flexShrink?: number } }
+    const kids = (n: Node) => ((n.children ?? []) as unknown[]).filter((c): c is Node => typeof c === 'object' && c !== null)
+    const labels = (n: Node): string[] => [...(n.type === 'Button' && n.props?.label ? [n.props.label] : []), ...kids(n).flatMap(labels)]
+    const texts = (n: Node): string[] => [...(n.text ? [n.text] : []), ...kids(n).flatMap(texts)]
+    const wraps = (await ui.findAll({ type: 'Box' })) as Node[]
+    const line = wraps.find(b => b.props?.flexWrap === 'wrap' && texts(b).some(t => t.startsWith('Effort high → low')))
+    expect(line, 'the row text is drawn').toBeDefined()
+    expect(labels(line as Node), 'no end button in the wrapping text line').not.toContain('▾')
+    const side = wraps.find(b => b.props?.flexShrink === 0 && labels(b).includes('▾') && labels(b).includes('×'))
+    expect(side, 'the end buttons have their own box that does not shrink').toBeDefined()
+    await ui.unmount()
   })
 }

@@ -56,7 +56,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(d, 't1')
     await h.advance(8 * HOUR)
     expect(nothingDone(h)).toEqual(NONE)
-    expect(await bandText($, surface), 'the compact time (6:54 PM) has passed by 8 hours: the row is in the past tense').toBe('Claude Code compacted this at about 6:54 PM · context 100%')
+    expect(await bandText($, surface), 'the compact time (6:54 PM) has passed by 8 hours: the row is in the past tense').toBe('Claude Code compacted this ~6:54p')
     expect(logOf(h)).toContain('Claude Code compacts this session by itself 54 minutes after the last request')
     expect(kept(h)).toMatchObject({ on: true, context: 200_000 })
   })
@@ -73,11 +73,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     }
     await h.advance(30 * MIN)
     const before = await row()
-    expect(before.text).toBe('Claude Code compacts this at about 6:54 PM · context 100%')
+    expect(before.text).toBe('Claude Code compacts this ~6:54p')
     expect(before.buttons).toContain('cold-compact')
     await h.advance(25 * MIN)
     const after = await row()
-    expect(after.text).toBe('Claude Code compacted this at about 6:54 PM · context 100%')
+    expect(after.text).toBe('Claude Code compacted this ~6:54p')
     expect(after.buttons).not.toContain('cold-compact')
   })
 
@@ -265,7 +265,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.wnConfigRuns[0]?.slice(1)).toEqual([WHATSNEXT_SCRIPT, 'config', 'show', '--json'])
     expect(logOf(h)).toContain('whatsnext saves the handoff note itself (wrapup.autoIdle is on)')
     expect(h.compactions + h.forks.length, 'nothing else runs either').toBe(0)
-    expect(await bandText($, surface), 'the compact time has passed: the row is in the past tense').toBe('Claude Code compacted this at about 6:54 PM · context 125%')
+    expect(await bandText($, surface), 'the compact time has passed: the row is in the past tense').toBe('Claude Code compacted this ~6:54p')
   })
 
   test(`whatsnext's autoIdle off: rightsize sends one wrap up at 51 minutes, not before (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

@@ -147,12 +147,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   // ---- The Wrap up button ----------------------------------------------------------------------------------------
 
-  test(`wrap up button: beside Extend 1 hour on the countdown row, from 5 minutes on a 1-hour cache (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`wrap up button: beside Extend 1hr on the countdown row, from 5 minutes on a 1-hour cache (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { h, d } = await session($, on)
     await turn(d, 't1')
     expect(await buttons($), 'the Cache timer row until then: no Extend, no Wrap up').toEqual([['cold-compact', 'Compact Now'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     await h.advance(5 * MIN)
-    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1 hour'], ['cold-wrap', 'Wrap up'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
+    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1hr'], ['cold-wrap', 'Wrap up'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
   })
 
   test(`wrap up button: with whatsnext it sends wrap up, ends the run, and the row says so (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -196,12 +196,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await cacheRow($)).toBe('Wrapped up: compacted the conversation.')
   })
 
-  test(`wrap up button: still there after Extend 1 hour, and pressing it ends the extended run (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+  test(`wrap up button: still there after Extend 1hr, and pressing it ends the extended run (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
     const { h, d } = await session($, on, { stretches: RULE, store: { installHintHidden: true } })
     await turn(d, 't1')
     await h.advance(5 * MIN)
     await press($, 'cold-extend')
-    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1 hour'], ['cold-wrap', 'Wrap up'], ['cold-stop', 'Stop keeping warm'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
+    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1hr'], ['cold-wrap', 'Wrap up'], ['cold-stop', 'Stop'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     await press($, 'cold-wrap')
     expect(h.compactions).toBe(1)
     expect(log(h)).toContain('keep warm stopped (Wrap up pressed)')

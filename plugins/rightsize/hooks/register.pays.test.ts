@@ -148,14 +148,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   // ---- The new default -----------------------------------------------------------------------------------------
 
-  test(`default: with no stored row a session keeps warm while it pays: nothing at the turn's end, the countdown row with Extend 1 hour from 5 minutes on (${surface})`, { timeoutMs: 30000, options: { ...UNSET.options, cacheTimer: 'off' } }, async ($, on) => {
+  test(`default: with no stored row a session keeps warm while it pays: nothing at the turn's end, the countdown row with Extend 1hr from 5 minutes on (${surface})`, { timeoutMs: 30000, options: { ...UNSET.options, cacheTimer: 'off' } }, async ($, on) => {
     const { h, d } = await session($, on)
     expect(h.stored.beforeCold, 'nothing stored').toBeUndefined()
     await turn(d, 't1')
     expect(await bandText($, surface)).toBe('')
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toBe('Goes cold in 55 min ▰▰▰▰▰▰▰▰▰▱ (19:00) · coming back after costs about $0.63')
-    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1 hour'], ['cold-wrap', 'Wrap up'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
+    expect(await bandText($, surface)).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
+    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1hr'], ['cold-wrap', 'Wrap up'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     expect(coldLog(h)).toContain('keep warm while it pays: 0 idle stretches on record (api)')
   })
 
@@ -210,14 +210,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(warmLines(h).every(l => l.pays === true)).toBe(true)
   })
 
-  test(`default: Extend 1 hour adds a request beyond the rule's two, and the row reads like keep warm (${surface})`, { timeoutMs: 30000, options: UNSET.options }, async ($, on) => {
+  test(`default: Extend 1hr adds a request beyond the rule's two, and the row reads like keep warm (${surface})`, { timeoutMs: 30000, options: UNSET.options }, async ($, on) => {
     const { h, d } = await session($, on, { stretches: [...rep(10, 116), ...rep(10, 175)] })
     await turn(d, 't1')
     await h.advance(5 * MIN)
     await press($, 'cold-extend')
     // The cache is warm to 19:00; one extra request is 57 minutes more.
     expect(await bandText($, surface)).toBe('Warm until 19:57 · $0.00')
-    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1 hour'], ['cold-wrap', 'Wrap up'], ['cold-stop', 'Stop keeping warm'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
+    expect(await buttons($)).toEqual([['cold-extend', 'Extend 1hr'], ['cold-wrap', 'Wrap up'], ['cold-stop', 'Stop'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     await h.advance(5 * HOUR)
     expect(h.forks.length, 'two from the rule and one from the press').toBe(3)
     expect(coldLog(h)).toContain('request 3 at point 3 (Extend 1 hour)')
@@ -314,7 +314,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(d, 't1')
     await h.advance(5 * HOUR)
     expect(h.forks.length + h.compactions + h.submitted.length).toBe(0)
-    expect(await bandText($, surface), 'the countdown row is gone; the cold row says it went cold').toMatch(/^Went cold at 7:00 PM/)
+    expect(await bandText($, surface), 'the countdown row is gone; the cold row says it went cold').toMatch(/^Cold since 7:00p/)
   })
 
   // ---- Stored rows keep their own behaviour --------------------------------------------------------------------
@@ -323,7 +323,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { stored: { beforeCold: 'keep warm 2 h' }, stretches: SHORT })
     await turn(d, 't1')
     expect(await bandText($, surface)).toBe('Warm until 20:00 · $0.00')
-    expect(await buttons($)).toEqual([['cold-stop', 'Stop keeping warm'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
+    expect(await buttons($)).toEqual([['cold-stop', 'Stop'], ['fold', '▾'], ['mode', '⋯'], ['close', '×']])
     await h.advance(5 * HOUR)
     expect(h.forks.length).toBe(2)
     expect(warmLines(h).some(l => l.pays), 'not the rule\'s lines').toBe(false)
@@ -365,7 +365,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { lines: losingRuns(9), stretches: [...rep(10, 116), ...rep(10, 175)] })
     await turn(d, 't1')
     await h.advance(5 * MIN)
-    expect(await bandText($, surface)).toContain('Goes cold in')
+    expect(await bandText($, surface)).toContain('m · cold ')
     await h.advance(52 * MIN)
     expect(h.forks.length).toBe(1)
   })

@@ -142,7 +142,7 @@ import { BRIEF_MAX, cutRequest, parseRating, ratingPrompt, ratingSystem } from '
 import { isApprovalStep } from './approval'
 import { CAP_HARD_X, WINDOW, capStop, HANDBACK, LIMITS, type Signals, type StepUpCause, type Struggle, blockedError, errorKind, callKey, hookFailed, isBookkeeping, isEditTool, isWait, resultMark, helperCap, SPEND_ASK_AT, SPEND_AUTO_MAX, spendMultiple, isTestCommand, noMatchExit, noSignals, noteCall, oneUp, refusedByHook, refusedByPerson, struggle, testsOutcome } from './struggle'
 import { watchCheck, watchRange, type WatchCheck } from './check'
-import { type Change, type HelperLine, type Lifetime, type RunLine, type SwitchLine, type Windows, SESSION_TOTAL, SESSION_TOTAL_FROM, bandShareText, oneShareText, statusTotal, buildReport, costTag, foldLifetime, parseLifetime, parseLines, ratedInSession, sessionTotal, shareMessage, shareOf, taskCostLine, usedTag, windowCostText, windowRates } from './report'
+import { type Change, type HelperLine, type Lifetime, type RunLine, type SwitchLine, type Windows, SESSION_TOTAL, SESSION_TOTAL_FROM, bandShareShort, bandShareText, oneShareText, statusTotal, buildReport, costTag, foldLifetime, parseLifetime, parseLines, ratedInSession, sessionTotal, shareMessage, shareOf, taskCostLine, usedTag, windowCostText, windowRates } from './report'
 import { CACHE_LIFE_KEY, isTracked, parseChanges, type ChangeLine } from './results'
 import { LIFE_DAYS, LIFE_HEADER, LIFE_NO, LIFE_YES, PROBE_RESPONSES, type Provider, adviseLife, lifeEligible, lifeOffer, lifeQuestion, lifeRefusedText, lifeRevertedText, lifeSetText, lifeStuckText, lifeYes, probeRead, providerOf, settingDecides } from './cachelife'
 import { type TrimSavings, isTrim, readTrimSavings } from './trim'
@@ -3407,8 +3407,8 @@ function usageCostText(d: number, rates: Awaited<ReturnType<typeof windowPerDoll
 
 /** What coming back cold costs, for the band's offer: "about $1.10" on the API; on a subscription "~2%" once runs show the rate, else the dollars, labelled. */
 function coldCostText(d: number, rates: Awaited<ReturnType<typeof windowPerDollar>>) {
-  if (billing === 'api') return `about ${money(d)}`
-  return rates === undefined ? `about ${money(d)} API-equivalent` : bandShareText(shareOf(d, rates))
+  if (billing === 'api') return `~${money(d)}`
+  return rates === undefined ? `~${money(d)} API-eq.` : bandShareShort(shareOf(d, rates))
 }
 
 // After the cache expired, the next request writes the whole conversation again. Past
@@ -5150,7 +5150,7 @@ const usedText = (w: Warming) => (w.pings === 0 && w.spent === 0 ? undefined : u
 /** The keep-warm status row: one Stop button; "Don't keep warm again" (the row set to off) waits in the ⋯ menu. Before the first request it shows the zero text in the band's unit. */
 function showWarming($: EngineInterface, w: Warming) {
   const text = warmingText({ until: w.until, used: usedText(w) ?? (billing === 'subscription' ? '~0% used' : '$0.00') })
-  const stop = { id: 'stop', label: 'Stop keeping warm' }
+  const stop = { id: 'stop', label: 'Stop' }
   const off = { id: 'off', label: "Don't keep warm again" }
   const n = w.note
   return n ? showCold($, `${n.text} ${text}`, [n.button, ...(n.extra ? [n.extra] : []), stop], true, [...n.more, off]) : showCold($, text, w.extend ? [EXTEND, WRAP, stop] : [stop], true, [off])
@@ -5325,7 +5325,7 @@ async function sendPing($: EngineInterface, gen: number, c: ColdTurn, w: Warming
 // note, else nothing. On a cache of 1 hour or more the cache row shows the countdown with an Extend 1 hour button from
 // OFFER_AFTER_MS after the turn. A prompt cancels all of it (cancelCold).
 
-const EXTEND = { id: 'extend', label: 'Extend 1 hour' }
+const EXTEND = { id: 'extend', label: 'Extend 1hr' }
 
 /** The run for one turn's stretch. `row`: what the cache row shows: the countdown with Extend, "Warm until" (after an Extend press), or nothing. */
 type Pays = {

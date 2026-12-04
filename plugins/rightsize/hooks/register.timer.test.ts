@@ -11,7 +11,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const EVENING = new Date(2027, 0, 15, 18, 0, 0, 0).getTime()
   /** A turn that leaves the conversation at exactly `tokens` (BIG_TURN's 500 other tokens counted). */
   const turnOf = (tokens: number) => ({ ...BIG_TURN, cache_read_input_tokens: tokens - 500 })
-  const LOW = '▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.16 to come back'
+  const LOW = '▰▰▰▰▰ cold 7:00p · return ~$0.16'
 
   type Over = {
     tokens?: number
@@ -103,19 +103,19 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`timer: a bigger conversation shows its own cost and percent; a turn that ran under the same row replaces it (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 100_000 })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.78 to come back · context 50%')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.78')
   })
 
   test(`timer: it shows on Sonnet too, at any size (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { model: 'claude-sonnet-5-5' })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~\$0\.\d\d to come back$/)
+    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰ cold 7:00p · return ~\$0\.\d\d$/)
   })
 
   test(`timer: on a subscription with no usage record yet, the cost is labelled API-equivalent (${surface})`, { timeoutMs: 30000, options: { billing: 'subscription' } }, async ($, on) => {
     const { d } = await session($, on, { stored: { billing: 'subscription' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.16 API-equivalent to come back')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.16 API-eq.')
   })
 
   test(`timer: a subagent's turn end draws nothing (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
@@ -134,15 +134,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit('continue')
     expect((await cacheRow($)).text).toBe('')
     await turn(d, 't2')
-    expect((await cacheRow($)).text, 'counted from the new turn\'s end').toBe('▰▰▰▰▰▰▰▰▰▰ until 7:10 PM · ~$0.16 to come back')
+    expect((await cacheRow($)).text, 'counted from the new turn\'s end').toBe('▰▰▰▰▰ cold 7:10p · return ~$0.16')
   })
 
   test(`timer: the bar redraws as the cache life runs down, while the clock time stays (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { h, d } = await session($, on)
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toBe('▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.16 to come back')
+    expect((await cacheRow($)).text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.16')
     await h.advance(30 * MIN)
-    expect((await cacheRow($)).text, 'half the hour gone: 5 of 10 cells').toBe('▰▰▰▰▰▱▱▱▱▱ until 7:00 PM · ~$0.16 to come back')
+    expect((await cacheRow($)).text, 'half the hour gone: 5 of 10 cells').toBe('▰▰▰▱▱ cold 7:00p · return ~$0.16')
   })
 
   test(`timer: Cache timer off hides the line (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
@@ -157,7 +157,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(d, 't1')
     expect((await cacheRow($)).text).toBe('')
     await h.advance(5 * MIN)
-    expect((await cacheRow($)).text).toContain('Goes cold in 55 min')
+    expect((await cacheRow($)).text).toContain('55m · cold ')
   })
 
   test(`timer: Cache off hides everything, the timer too (${surface})`, { timeoutMs: 30000, options: { cache: 'off' } }, async ($, on) => {
@@ -193,10 +193,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`row: the keep-warm offer replaces the timer line when it shows, 5 minutes after the turn on a 1-hour cache (${surface})`, { timeoutMs: 30000, options: { beforeCold: 'ask' } }, async ($, on) => {
     const { h, d } = await session($, on, { tokens: 80_500, stored: { beforeCold: 'ask' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text, 'the timer until then').toBe('▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.63 to come back · context 40%')
+    expect((await cacheRow($)).text, 'the timer until then').toBe('▰▰▰▰▰ cold 7:00p · return ~$0.63')
     await h.advance(5 * MIN)
     const r = await cacheRow($)
-    expect(r.text).toBe('Goes cold in 55 min ▰▰▰▰▰▰▰▰▰▱ (19:00) · coming back after costs about $0.63')
+    expect(r.text).toBe('▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63')
     expect(r.rows).toBe(1)
   })
 
@@ -204,7 +204,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { tokens: 120_000, contextTokens: 120_000 })
     await turn(d, 't1')
     const r = await cacheRow($)
-    expect(r.text).toBe('▰▰▰▰▰▰▰▰▰▰ until 7:00 PM · ~$0.94 to come back. Context is 60% full (120K of 200K tokens). A compact now makes every later turn cheaper.')
+    expect(r.text).toBe('▰▰▰▰▰ cold 7:00p · return ~$0.94. Context is 60% full (120K of 200K tokens). A compact now makes every later turn cheaper.')
     expect(r.rows, 'one Cache row').toBe(1)
     expect(r.buttons.filter(b => String(b[0]).startsWith('cold-')), 'the context warning\'s own Compact now, no second one').toEqual([['cold-size-compact', 'Compact Now']])
     expect(logOf(h)).toContain('context warning: shown at 60%')
@@ -225,7 +225,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { tokens: 250_000, window: 1_000_000, stored: { beforeCold: 'keep warm 8 h' } })
     await turn(d, 't1')
     const r = await cacheRow($)
-    expect(r.text).toBe('Claude Code compacts this at about 6:54 PM')
+    expect(r.text).toBe('Claude Code compacts this ~6:54p')
     expect(r.buttons.filter(b => String(b[0]).startsWith('cold-')), 'no whatsnext: Compact now alone').toEqual([['cold-compact', 'Compact Now']])
     await h.advance(8 * HOUR)
     expect(h.forks.length, 'no keep-warm request').toBe(0)
@@ -236,7 +236,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { h, d } = await session($, on, { tokens: 250_000, window: 1_000_000, whatsnext: true })
     await turn(d, 't1')
     const r = await cacheRow($)
-    expect(r.text).toBe('Claude Code compacts this at about 6:54 PM')
+    expect(r.text).toBe('Claude Code compacts this ~6:54p')
     expect(r.buttons.filter(b => String(b[0]).startsWith('cold-'))).toEqual([['cold-compact', 'Compact Now'], ['cold-handoff', 'Save Handoff']])
     await h.advance(50 * MIN)
     expect(h.submitted.length, 'not yet').toBe(0)
@@ -248,13 +248,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`idle compact: below the threshold the row is the usual timer (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 150_000 })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰▰▰▰▰▰ until 7:00 PM/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
   })
 
   test(`idle compact: with idle compaction off in Claude Code the row is the usual timer (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const { d } = await session($, on, { tokens: 250_000, window: 1_000_000, settings: { idleCompaction: false } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰▰▰▰▰▰ until 7:00 PM/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
   })
 
   // ---- The cold-compact tip on every path -------------------------------------------------------------------
@@ -284,7 +284,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`tip: with Before the cache goes cold off, the tip still shows when the cache goes cold (${surface})`, { timeoutMs: 30000, options: { beforeCold: 'off' } }, async ($, on) => {
     const { h, d } = await session($, on, { tokens: BIG, stored: { beforeCold: 'off' } })
     await turn(d, 't1')
-    expect((await cacheRow($)).text).toMatch(/^▰▰▰▰▰▰▰▰▰▰ until 7:00 PM/)
+    expect((await cacheRow($)).text).toMatch(/^▰+ cold 7:00p/)
     await h.advance(HOUR + MIN)
     expect((await cacheRow($)).text).toContain(TIP)
   })
@@ -312,7 +312,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(sonnet.d, 't1')
     await sonnet.h.advance(2 * HOUR)
     expect(logOf(sonnet.h)).not.toContain('cold-compact tip: offered')
-    expect((await cacheRow($)).text, 'the cold row instead').toMatch(/^Went cold at 7:00 PM\. OK to continue here \(~\$/)
+    expect((await cacheRow($)).text, 'the cold row instead').toMatch(/^Cold since 7:00p · continue ~\$/)
     expect(sonnet.h.sleepers.length, 'no timer waits after it').toBe(0)
   })
 
@@ -340,16 +340,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   // ---- The cold row: a small chat once the cache has gone cold ---------------------------------------------------
 
-  const COLD = 'Went cold at 7:00 PM. OK to continue here (~$0.16). New topic? Clear chat.'
-  const COLD_OFFER = `${COLD} Pausing this work? Save a handoff first.`
-  const COLD_SAVED = 'Went cold at 7:00 PM. OK to continue here (~$0.16). Handoff saved: Clear chat for a new topic.'
+  const COLD = 'Cold since 7:00p · continue ~$0.16 · new topic? Clear chat'
+  const COLD_OFFER = `${COLD} · pausing? Save a handoff`
+  const COLD_SAVED = 'Cold since 7:00p · continue ~$0.16 · handoff saved · new topic? Clear chat'
   const coldButtons = async ($: unknown) => (await cacheRow($)).buttons.filter(b => String(b[0]).startsWith('cold-'))
 
   test(`cold row: a small chat's timer row turns past tense when the cache goes cold, with Clear chat alone (${surface})`, { timeoutMs: 30000, options: { beforeCold: 'off' } }, async ($, on) => {
     const { h, d } = await session($, on, { stored: { beforeCold: 'off' } })
     await turn(d, 't1')
     await h.advance(59 * MIN)
-    expect((await cacheRow($)).text, 'still warm: the timer row, its bar down to the last cell').toBe(LOW.replace('▰▰▰▰▰▰▰▰▰▰', '▰▱▱▱▱▱▱▱▱▱'))
+    expect((await cacheRow($)).text, 'still warm: the timer row, its bar down to the last cell').toBe(LOW.replace('▰▰▰▰▰', '▰▱▱▱▱'))
     await h.advance(2 * MIN)
     const r = await cacheRow($)
     expect(r.text).toBe(COLD)
@@ -448,14 +448,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   test(`reopened: a chat on Sonnet gets no tip (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     const sonnet = await session($, on, { store: LAST(), model: 'claude-sonnet-5-5' })
-    expect((await cacheRow($)).text, 'Sonnet: the cold row, no tip').toMatch(/^Went cold at 4:00 PM\. OK to continue here \(~\$/)
+    expect((await cacheRow($)).text, 'Sonnet: the cold row, no tip').toMatch(/^Cold since 4:00p · continue ~\$/)
     expect(logOf(sonnet.h)).not.toContain('cold-compact tip: offered')
   })
 
   test(`reopened: too small to save anything shows the cold row, not the tip (${surface})`, { timeoutMs: 30000, options: {} }, async ($, on) => {
     await session($, on, { store: LAST({ context: 20_000 }) })
     const r = await cacheRow($)
-    expect(r.text).toBe('Went cold at 4:00 PM. OK to continue here (~$0.16). New topic? Clear chat.')
+    expect(r.text).toBe('Cold since 4:00p · continue ~$0.16 · new topic? Clear chat')
     expect(r.buttons.filter(b => String(b[0]).startsWith('cold-'))).toEqual([['cold-fresh', 'Clear chat']])
   })
 

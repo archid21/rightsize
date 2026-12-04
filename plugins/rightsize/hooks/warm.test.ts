@@ -133,16 +133,16 @@ test('the offer on a 5-minute cache: only 30 min and 1 h, and only when they cos
 
 test('the offer text counts the minutes left and names the clock time the cache goes cold, with the cold cost; a 5-minute cache adds the time keeping warm stops paying', async () => {
   const ended = local(15, 13, 55)
-  const one = { ttl: HOUR, endedAt: ended, cost: 'about $0.63', breakEven: 39 * 57 * MIN }
-  expect(offerText({ ...one, now: local(15, 14, 13) }), '42 min left at 14:13').toBe('Goes cold in 42 min ▰▰▰▰▰▰▰▱▱▱ (14:55) · coming back after costs about $0.63')
-  expect(offerText({ ...one, now: local(15, 14, 54) + 30_000 }), 'under a minute left: 1 min, rounded up').toBe('Goes cold in 1 min ▰▱▱▱▱▱▱▱▱▱ (14:55) · coming back after costs about $0.63')
-  expect(offerText({ ...one, now: local(15, 14, 55) }), 'never 0 min while the cache is warm').toBe('Goes cold in 1 min ▰▱▱▱▱▱▱▱▱▱ (14:55) · coming back after costs about $0.63')
-  expect(offerText({ ...one, now: local(15, 14, 13), cost: '~2% ($1.10)' })).toBe('Goes cold in 42 min ▰▰▰▰▰▰▰▱▱▱ (14:55) · coming back after costs ~2% ($1.10)')
+  const one = { ttl: HOUR, endedAt: ended, cost: '~$0.63', breakEven: 39 * 57 * MIN }
+  expect(offerText({ ...one, now: local(15, 14, 13) }), '42 min left at 14:13').toBe('▰▰▰▰▱ 42m · cold 2:55p · return ~$0.63')
+  expect(offerText({ ...one, now: local(15, 14, 54) + 30_000 }), 'under a minute left: 1 min, rounded up').toBe('▰▱▱▱▱ 1m · cold 2:55p · return ~$0.63')
+  expect(offerText({ ...one, now: local(15, 14, 55) }), 'never 0 min while the cache is warm').toBe('▰▱▱▱▱ 1m · cold 2:55p · return ~$0.63')
+  expect(offerText({ ...one, now: local(15, 14, 13), cost: '~2% ($1.10)' })).toBe('▰▰▰▰▱ 42m · cold 2:55p · return ~2% ($1.10)')
   expect(offerText({ ...one, ttl: 5 * MIN, endedAt: local(15, 13), breakEven: 96 * MIN, now: local(15, 13) })).toBe(
-    'Goes cold in 5 min ▰▰▰▰▰▰▰▰▰▰ (13:05) · coming back after costs about $0.63. Keeping warm past 14:36 costs more.',
+    '▰▰▰▰▰ 5m · cold 1:05p · return ~$0.63',
   )
-  expect(offerText({ ...one, ttl: 5 * MIN, endedAt: local(15, 13), breakEven: 96 * MIN, now: local(15, 13) + 30_000 }), 'the short-cache tail stays; 4 min 30 s left is 5 min').toBe(
-    'Goes cold in 5 min ▰▰▰▰▰▰▰▰▰▱ (13:05) · coming back after costs about $0.63. Keeping warm past 14:36 costs more.',
+  expect(offerText({ ...one, ttl: 5 * MIN, endedAt: local(15, 13), breakEven: 96 * MIN, now: local(15, 13) + 30_000 }), 'the short-cache tail is gone; 4 min 30 s left is 5 min').toBe(
+    '▰▰▰▰▰ 5m · cold 1:05p · return ~$0.63',
   )
 })
 
@@ -184,29 +184,29 @@ const bar = (n: number) => '▰'.repeat(n) + '▱'.repeat(COLD_BAR_CELLS - n)
 test('the countdown bar matches the cache life: a 1-hour cache, from full to cold, in three colors', async () => {
   const ended = local(15, 21, 0)
   const at = (m: number, s = 0) => offerCountdown({ ttl: HOUR, endedAt: ended, now: ended + m * MIN + s * 1000 })
-  expect(at(0), 'just written: the whole life, full and green').toEqual({ text: `60 min ${bar(10)}`, color: 'success' })
-  expect(at(5), 'when the offer shows').toEqual({ text: `55 min ${bar(9)}`, color: 'success' })
-  expect(at(18)).toEqual({ text: `42 min ${bar(7)}`, color: 'success' })
-  expect(at(30), 'half the life left is yellow').toEqual({ text: `30 min ${bar(5)}`, color: 'warning' })
-  expect(at(48), 'a fifth left is still yellow').toEqual({ text: `12 min ${bar(2)}`, color: 'warning' })
-  expect(at(51), 'under a fifth is red').toEqual({ text: `9 min ${bar(2)}`, color: 'error' })
-  expect(at(59, 20), 'the last minute keeps 1 min and one cell').toEqual({ text: `1 min ${bar(1)}`, color: 'error' })
+  expect(at(0), 'just written: the whole life, full and green').toEqual({ text: `${bar(5)} 60m`, color: 'success' })
+  expect(at(5), 'when the offer shows').toEqual({ text: `${bar(5)} 55m`, color: 'success' })
+  expect(at(18)).toEqual({ text: `${bar(4)} 42m`, color: 'success' })
+  expect(at(30), 'half the life left is yellow').toEqual({ text: `${bar(3)} 30m`, color: 'warning' })
+  expect(at(48), 'a fifth left is still yellow').toEqual({ text: `${bar(1)} 12m`, color: 'warning' })
+  expect(at(51), 'under a fifth is red').toEqual({ text: `${bar(1)} 9m`, color: 'error' })
+  expect(at(59, 20), 'the last minute keeps 1 min and one cell').toEqual({ text: `${bar(1)} 1m`, color: 'error' })
   expect(coldBar(ended + HOUR, ended + HOUR, HOUR), 'cold: an empty bar').toEqual({ bar: bar(0), tone: 'error' })
 })
 
 test('the countdown bar matches the cache life: a 5-minute cache', async () => {
   const ended = local(15, 21, 0)
   const at = (m: number, s = 0) => offerCountdown({ ttl: 5 * MIN, endedAt: ended, now: ended + m * MIN + s * 1000 })
-  expect(at(0)).toEqual({ text: `5 min ${bar(10)}`, color: 'success' })
-  expect(at(2), '3 of 5 minutes left is green').toEqual({ text: `3 min ${bar(6)}`, color: 'success' })
-  expect(at(3)).toEqual({ text: `2 min ${bar(4)}`, color: 'warning' })
-  expect(at(4), 'a fifth left is yellow').toEqual({ text: `1 min ${bar(2)}`, color: 'warning' })
-  expect(at(4, 30)).toEqual({ text: `1 min ${bar(1)}`, color: 'error' })
+  expect(at(0)).toEqual({ text: `${bar(5)} 5m`, color: 'success' })
+  expect(at(2), '3 of 5 minutes left is green').toEqual({ text: `${bar(3)} 3m`, color: 'success' })
+  expect(at(3)).toEqual({ text: `${bar(2)} 2m`, color: 'warning' })
+  expect(at(4), 'a fifth left is yellow').toEqual({ text: `${bar(1)} 1m`, color: 'warning' })
+  expect(at(4, 30)).toEqual({ text: `${bar(1)} 1m`, color: 'error' })
 })
 
 test('the offer line carries the bar after its minutes', async () => {
   const ended = local(15, 14, 0)
-  expect(offerText({ ttl: HOUR, endedAt: ended, cost: 'about $0.63', breakEven: 3 * HOUR, now: ended + 18 * MIN })).toBe(`Goes cold in 42 min ${bar(7)} (15:00) · coming back after costs about $0.63`)
+  expect(offerText({ ttl: HOUR, endedAt: ended, cost: '~$0.63', breakEven: 3 * HOUR, now: ended + 18 * MIN })).toBe(`${bar(4)} 42m · cold 3:00p · return ~$0.63`)
 })
 
 test('each row value is a plan: a handoff without whatsnext is a compaction, and an unknown value asks', async () => {
@@ -591,16 +591,16 @@ test('backfill: nothing when history lines are already there; the lines it makes
   expect(stretchesOf(got, 'subscription', now)).toEqual([])
 })
 
-test('timerText: the bar first, the cost to come back, and the context share only from 40%', async () => {
+test('timerText: the bar first, the cost to return, and no context share', async () => {
   const coldAt = local(5, 19)
   const bar = '▰'.repeat(COLD_BAR_CELLS)
   expect(CONTEXT_SHOWN_FROM).toBe(40)
-  expect(timerText({ coldAt, cost: '~$0.16', bar })).toBe(`${bar} until 7:00 PM · ~$0.16 to come back`)
-  expect(timerText({ coldAt, cost: '~$0.16' }), 'no bar, no prefix').toBe('until 7:00 PM · ~$0.16 to come back')
-  expect(timerText({ coldAt, cost: '~$0.16', bar, percent: 39 }), '39% is left out').toBe(`${bar} until 7:00 PM · ~$0.16 to come back`)
-  expect(timerText({ coldAt, cost: '~$0.16', bar, percent: 40 })).toBe(`${bar} until 7:00 PM · ~$0.16 to come back · context 40%`)
-  expect(idleCompactTimerText({ at: coldAt, percent: 39 })).toBe('Claude Code compacts this at about 7:00 PM')
-  expect(idleCompactTimerText({ at: coldAt, percent: 52 })).toBe('Claude Code compacts this at about 7:00 PM · context 52%')
-  expect(idleCompactDoneText({ at: coldAt, percent: 39 })).toBe('Claude Code compacted this at about 7:00 PM')
-  expect(idleCompactDoneText({ at: coldAt, percent: 52 })).toBe('Claude Code compacted this at about 7:00 PM · context 52%')
+  expect(timerText({ coldAt, cost: '~$0.16', bar })).toBe(`${bar} cold 7:00p · return ~$0.16`)
+  expect(timerText({ coldAt, cost: '~$0.16' }), 'no bar, no prefix').toBe('cold 7:00p · return ~$0.16')
+  expect(timerText({ coldAt, cost: '~$0.16', bar, percent: 39 }), '39% is left out').toBe(`${bar} cold 7:00p · return ~$0.16`)
+  expect(timerText({ coldAt, cost: '~$0.16', bar, percent: 40 })).toBe(`${bar} cold 7:00p · return ~$0.16`)
+  expect(idleCompactTimerText({ at: coldAt, percent: 39 })).toBe('Claude Code compacts this ~7:00p')
+  expect(idleCompactTimerText({ at: coldAt, percent: 52 })).toBe('Claude Code compacts this ~7:00p')
+  expect(idleCompactDoneText({ at: coldAt, percent: 39 })).toBe('Claude Code compacted this ~7:00p')
+  expect(idleCompactDoneText({ at: coldAt, percent: 52 })).toBe('Claude Code compacted this ~7:00p')
 })

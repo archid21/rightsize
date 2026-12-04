@@ -250,7 +250,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await mount($, surface)
     const cache = await rowText(ui, 'Cache')
     await ui.unmount()
-    expect(cache).toContain('until 7:00 PM')
+    expect(cache).toContain('cold 7:00p')
     expect(await promptRows($)).toEqual([])
   })
 }

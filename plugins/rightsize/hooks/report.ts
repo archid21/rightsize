@@ -667,6 +667,13 @@ function headline(s: Stats, subscription: boolean): string[] {
  * (both ends equal), "under 17%" (the low end is 0), "under 0.1%". The sign is left out (callers say saved or more).
  * The /rightsize report keeps `shareText`.
  */
+/** One value for the Cache row, where a range does not fit: the high end, "~2%" or "<0.1%". */
+export function bandShareShort(s: Share) {
+  const t = bandShareText(s)
+  if (t.startsWith('under ')) return `<${t.slice(6)}`
+  return t.includes('–') ? `~${t.split('–')[1]}` : t
+}
+
 export function bandShareText(s: Share) {
   const [lo, hi] = s.hi > 0 ? [s.lo, s.hi] : [-s.hi, -s.lo]
   const one = (v: number) => (v < 0.95 ? v.toFixed(1) : String(Math.round(v)))

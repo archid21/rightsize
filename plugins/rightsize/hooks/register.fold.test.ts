@@ -5,8 +5,8 @@ import { bandKindOf } from './register'
 // The band's fold: one button, ▾ to fold and ▴ to unfold, remembered in the store. A folded band is one line: the
 // summary, a marker for a waiting question, the question's own buttons, then ▴ ⋯ ×.
 
-const COLD = 'Goes cold in 55 min ▰▰▰▰▰▰▰▰▰▱ (19:00) · coming back after costs about $0.63'
-const COLD_TONE = { text: '55 min ▰▰▰▰▰▰▰▰▰▱', color: 'success' }
+const COLD = '▰▰▰▰▰ 55m · cold 7:00p · return ~$0.63'
+const COLD_TONE = { text: '▰▰▰▰▰ 55m', color: 'success' }
 
 type Texts = { text: string; color?: string }[]
 const texts = async (ui: Awaited<ReturnType<typeof mount>>): Promise<Texts> =>
@@ -92,9 +92,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const first = text.split(/(?<=[.!?])\s/)[0]!
     expect(t.map(x => x.text), 'the route: its first sentence').toContain(first)
     expect(t.some(x => x.text.length > 60 && !x.text.startsWith('Cache')), 'nothing longer than the summary').toBe(false)
-    expect(t.some(x => x.text.includes('Cache') && x.text.includes('Goes cold in')), 'the cache part').toBe(true)
+    expect(t.some(x => x.text.includes('Cache') && x.text.includes('55m')), 'the cache part').toBe(true)
     expect(t.some(x => x.text.includes('coming back after')), 'without the offer text').toBe(false)
-    expect(t.find(x => x.color === 'success')?.text, 'the countdown keeps its color').toBe('55 min ▰▰▰▰▰▰▰▰▰▱')
+    expect(t.find(x => x.color === 'success')?.text, 'the countdown keeps its color').toBe('▰▰▰▰▰ 55m')
     expect(t.some(x => x.text === 'Prompt' || x.text === 'rightsize · Prompt'), 'no row labels').toBe(false)
     expect(v.buttons.map(b => b.label), 'the route row buttons are hidden').toEqual(['▴', '⋯', '×'])
     await v.ui.unmount()

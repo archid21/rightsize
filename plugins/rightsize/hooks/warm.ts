@@ -226,6 +226,12 @@ export function clock12(ms: number) {
   return `${h}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`
 }
 
+/** "3:45p", "12:05a": the Cache row's short 12-hour clock. */
+export function clockShort(ms: number) {
+  const d = new Date(ms)
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}${d.getHours() < 12 ? 'a' : 'p'}`
+}
+
 /** True when two times fall on the same local calendar day. */
 const sameDay = (a: number, b: number) => {
   const x = new Date(a)
@@ -291,7 +297,7 @@ export const IDLE_COMPACT_AFTER = 54 * MIN
  * the caller writes it ("~$0.40", "~2%"); `percent` is how full the conversation is, left out when the window is not known.
  */
 export function timerText(o: { coldAt: number; cost: string; percent?: number; bar?: string }) {
-  return `${o.bar ? `${o.bar} ` : ''}until ${clock12(o.coldAt)} · ${o.cost} to come back${contextPart(o.percent)}`
+  return `${o.bar ? `${o.bar} ` : ''}cold ${clockShort(o.coldAt)} · return ${o.cost}`
 }
 
 /** The context share shows on the Cache row only from this percent: below it, compacting saves little (the first context-warning step). */
@@ -306,19 +312,19 @@ const contextPart = (percent: number | undefined) => (percent === undefined || p
  * or is not here (`none`).
  */
 export function coldRowText(o: { coldAt: number; cost: string; handoff: 'offer' | 'saved' | 'none' }) {
-  const head = `Went cold at ${clock12(o.coldAt)}. OK to continue here (${o.cost}).`
-  if (o.handoff === 'saved') return `${head} Handoff saved: Clear chat for a new topic.`
-  return `${head} New topic? Clear chat.${o.handoff === 'offer' ? ' Pausing this work? Save a handoff first.' : ''}`
+  const head = `Cold since ${clockShort(o.coldAt)} · continue ${o.cost}`
+  if (o.handoff === 'saved') return `${head} · handoff saved · new topic? Clear chat`
+  return `${head} · new topic? Clear chat${o.handoff === 'offer' ? ' · pausing? Save a handoff' : ''}`
 }
 
 /** The same row while Claude Code's idle compact will run by itself: "Claude Code compacts this at about 12:05 AM · context 52%". */
 export function idleCompactTimerText(o: { at: number; percent?: number }) {
-  return `Claude Code compacts this at about ${clock12(o.at)}${contextPart(o.percent)}`
+  return `Claude Code compacts this ~${clockShort(o.at)}`
 }
 
 /** The idle-compact row once that time has passed: "Claude Code compacted this at about 12:05 AM · context 52%". */
 export function idleCompactDoneText(o: { at: number; percent?: number }) {
-  return `Claude Code compacted this at about ${clock12(o.at)}${contextPart(o.percent)}`
+  return `Claude Code compacted this ~${clockShort(o.at)}`
 }
 
 /**
@@ -328,8 +334,7 @@ export function idleCompactDoneText(o: { at: number; percent?: number }) {
  * writes it ("about $1.10", "~2%"). On a 5-minute cache it adds where keeping warm stops paying, also as a clock time.
  */
 export function offerText(o: { ttl: number; endedAt: number; cost: string; breakEven: number; now: number }) {
-  const head = `Goes cold in ${offerCountdown(o).text} (${clockText(o.endedAt + o.ttl)}) · coming back after costs ${o.cost}`
-  return o.ttl >= HOUR ? head : `${head}. Keeping warm past ${clockText(o.endedAt + o.breakEven)} costs more.`
+  return `${offerCountdown(o).text} · cold ${clockShort(o.endedAt + o.ttl)} · return ${o.cost}`
 }
 
 /**
@@ -340,7 +345,7 @@ export function offerCountdown(o: { ttl: number; endedAt: number; now: number })
   const left = Math.max(1, Math.ceil((o.endedAt + o.ttl - o.now) / MIN))
   // The minutes never read 0, so the bar keeps one cell with them.
   const b = coldBar(o.endedAt + o.ttl, Math.min(o.now, o.endedAt + o.ttl - 1), o.ttl)
-  return { text: `${left} min ${b.bar}`, color: b.tone }
+  return { text: `${b.bar} ${left}m`, color: b.tone }
 }
 
 /** How long after a turn ends the offer shows on a cache of 1 hour or more: the person may be about to send a prompt, and the offer would only be in the way. */
@@ -352,7 +357,7 @@ export const offerAt = (endedAt: number, ttl: number) => (ttl >= HOUR ? endedAt 
 /** The theme colors the offer's countdown takes: green with over half the cache life left, yellow down to a fifth, red under it. */
 export type ColdTone = 'success' | 'warning' | 'error'
 /** Cells in the countdown bar. */
-export const COLD_BAR_CELLS = 10
+export const COLD_BAR_CELLS = 5
 
 /**
  * The share of the cache life left at `now`, for a cache warm until `coldAt` with a life of `ttl`, as a 10-cell bar:

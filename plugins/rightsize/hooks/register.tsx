@@ -6644,12 +6644,12 @@ async function learnOffer($: EngineInterface) {
 async function answerLearnRow($: EngineInterface, v: unknown) {
   if (v !== 'learn') return log($, `learn from past chats: ${v === 'later' ? 'not now' : 'dismissed'}; nothing is read or rated, and it is not offered again`)
   await log($, 'learn from past chats: Learn pressed on the row')
-  if ((await startLearn($)) === 'busy') $.ui.toast('rightsize is already learning from past chats; the band's top-left label says when it is done.')
+  if ((await startLearn($)) === 'busy') $.ui.toast("rightsize is already learning from past chats; the band's top-left label says when it is done.")
 }
 
 /** /rightsize learn: states the cost, asks to confirm, then runs in the background. */
 async function runLearn($: EngineInterface): Promise<string> {
-  const busy = 'rightsize is already learning from past chats; the band's top-left label says when it is done.'
+  const busy = "rightsize is already learning from past chats; the band's top-left label says when it is done."
   if (learning) return busy
   const again = parseSeedStore(await $.store.get(LEARN_SEED).catch(() => undefined)) ? ' It replaces what an earlier run learned.' : ''
   const q: Question<boolean> = {

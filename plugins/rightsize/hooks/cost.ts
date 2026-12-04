@@ -34,6 +34,11 @@ export const isTier = (v: unknown): v is Tier => typeof v === 'string' && (TIERS
 /** What a request is about, as the rater reads it (P-70, ADR 0086). Only a review's `design` and `text` change a route. */
 export const SUBJECTS = ['code', 'design', 'text', 'architecture', 'ui', 'plain', 'code-legal-images', 'short-copy', 'long-docs'] as const
 export type Subject = (typeof SUBJECTS)[number]
+
+/** The field a request is in, as the rater says it (P-96). Logged on the run line and used by nothing: no routing, estimate, calibration or report reads it. */
+export const DOMAINS = ['code', 'writing', 'research', 'data', 'design', 'media', 'docs', 'ops', 'business', 'other'] as const
+export type Domain = (typeof DOMAINS)[number]
+export const isDomain = (v: unknown): v is Domain => typeof v === 'string' && (DOMAINS as readonly string[]).includes(v)
 export const isSubject = (v: unknown): v is Subject => typeof v === 'string' && (SUBJECTS as readonly string[]).includes(v)
 export const isTaskType = (v: unknown): v is TaskType => typeof v === 'string' && (TASK_TYPES as readonly string[]).includes(v)
 export const levelRank = (l: Level) => LEVELS.indexOf(l)
@@ -425,6 +430,8 @@ export type Rating = {
   type: TaskType
   /** What the request is about, as the rater read it (P-70). Only a review's design and text subjects change a route. */
   subject?: Subject
+  /** The field of the request (P-96): logged only, 'other' when the rater gave none or an unknown one. */
+  domain?: Domain
   /** Tokens of files, logs and tool output the work reads. */
   read: number
   /** Tokens the work writes, thinking left out. */

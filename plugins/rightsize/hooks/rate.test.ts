@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { DEFAULT_PRICES, DOMAINS, plan, type Situation } from './cost'
 import { cutRequest, ratingPrompt, ratingSystem, parseRating } from './rate'
 
 const prompt = ratingSystem('opus', 'medium')
@@ -132,4 +133,35 @@ test('parseRating reads a known subject, and a missing or unknown one is undefin
   expect(read(',"subject":5')?.subject, 'not a string').toBeUndefined()
   expect(read(',"subject":"poetry"'), 'the rest of the rating still parses').toMatchObject({ type: 'review' })
   expect('subject' in (read('') ?? {}), 'no key when missing').toBe(false)
+})
+
+// ---- P-96: the domain field, logged only ----------------------------------------------------------------------------
+
+test('the rating reply carries `domain`: one short line and the ten values (P-96)', async () => {
+  expect(prompt).toContain('"domain":"<domain>"')
+  expect(prompt).toContain('domain: one of code, writing, research, data, design, media, docs, ops, business, other.')
+})
+
+test('parseRating reads a known domain; missing or invalid is "other", never an error', async () => {
+  const read = (extra: string) => parseRating(`{"fit":{"opus":"low"},"type":"lookup"${extra}}`, 'opus')
+  for (const v of DOMAINS) expect(read(`,"domain":"${v}"`)?.domain, v).toBe(v)
+  expect(read(',"domain":" Research "')?.domain, 'trimmed and lower-cased').toBe('research')
+  expect(read('')?.domain, 'missing').toBe('other')
+  expect(read(',"domain":"poetry"')?.domain, 'unknown').toBe('other')
+  expect(read(',"domain":5')?.domain, 'not a string').toBe('other')
+  expect(read(',"domain":"poetry"'), 'the rest of the rating still parses').toMatchObject({ type: 'lookup' })
+})
+
+test('a rating with a different domain yields the same plan, level and fit: the domain is logged and decides nothing', async () => {
+  const body = '"fit":{"haiku":"low","sonnet":"low","opus":"medium","fable":"medium"},"type":"search","read":150000,"write":3000,"steps":30'
+  const s: Situation = { tier: 'opus', level: 'high', context: 40_000, prices: DEFAULT_PRICES, cal: {} }
+  const plans = DOMAINS.map(domain => {
+    const r = parseRating(`{${body},"domain":"${domain}"}`, 'opus')
+    if (!r) throw new Error('did not parse')
+    const { domain: ignored, ...rest } = r
+    void ignored
+    return { plan: plan(r, s, 'low'), rest }
+  })
+  for (const p of plans) expect(p).toEqual(plans[0])
+  expect(plans[0]?.plan.kind, 'the plan is a real one, not a no-op').not.toBe('none')
 })

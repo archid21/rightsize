@@ -100,6 +100,8 @@ export type RunLine = {
   queued?: boolean
   session?: string
   type?: string
+  /** A run line: the field of the request as the rater said it (P-96). Logged only: nothing in the report or the routing reads it. */
+  domain?: string
   /** A run line: the first 40 characters of the prompt, whitespace collapsed, common secrets and emails removed (spend.ts safeStart). Absent on older lines, and when nothing but redactions was left. */
   promptStart?: string
   route?: string

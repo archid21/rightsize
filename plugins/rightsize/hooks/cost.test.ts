@@ -104,6 +104,7 @@ test('reads each model\'s level, filling gaps from the models below', async () =
     steps: 6,
     continues: false,
     reason: 'small helper',
+    domain: 'other',
   })
   const gaps = parseRating('{"fit":{"haiku":"no","sonnet":"xhigh","opus":"no","fable":"oops"}}', 'opus')
   expect(gaps?.fit, 'a stronger model fits what a weaker one fits; unreadable is filled too').toEqual({ haiku: null, sonnet: 'xhigh', opus: 'xhigh', fable: 'xhigh' })

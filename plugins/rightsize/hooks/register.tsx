@@ -2863,6 +2863,8 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
       // The first 40 characters of the prompt, secrets and emails removed (P-92, ADR 0104): the report names tasks by it.
       ...(safeStart(run.text) ? { promptStart: safeStart(run.text) } : {}),
       continues: r.continues === true,
+      // What field the request is in, as the rater said it (P-96): logged only, read by no routing, estimate or report.
+      ...(r.domain ? { domain: r.domain } : {}),
       ...(run.ratedType ? { ratedType: run.ratedType } : {}),
       ...(run.unsure ? { unsure: run.unsure } : {}),
       ...(run.unsureTry ? { unsureTry: run.unsureTry, ...(run.unsureKey ? { unsureKey: run.unsureKey } : {}) } : {}),

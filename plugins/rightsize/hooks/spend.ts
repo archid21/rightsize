@@ -1,5 +1,5 @@
 import { TIER_NAME, tierOf } from './cost'
-import type { OptResult } from './optimize'
+import { OPT_MIN_DAYS, OPT_MIN_PROMPTS, type OptResult } from './optimize'
 import { type RunLine, type TaskRoute, taskRoute } from './report'
 
 // /rightsize report: where the money went (P-92). Pure functions over the run log, no engine calls. A figure is a dollar
@@ -260,11 +260,15 @@ export function changeRows(r: OptResult | undefined, fmt: Fmt, start?: StartChan
   // A suggested start comes first; /model applies it, not optimize.
   const first = start ? ['Starting model', `  Now       ${start.now}`, `  Proposed  ${start.to} (switch with /model)`, `  Likely    ${start.likely}`, `  Evidence  ${start.evidence}`] : []
   const rest = changeRest(r, fmt)
-  return first.length && (rest[0] === 'Nothing to change.' || rest[0]?.startsWith('Need more use')) ? first : [...first, ...rest]
+  return first.length && (rest[0] === 'Nothing to change.' || rest[0]?.startsWith('Need ')) ? first : [...first, ...rest]
 }
 
 function changeRest(r: OptResult | undefined, fmt: Fmt): string[] {
-  if (r && !r.enough) return [`Need more use: ${r.prompts} rated prompts over ${r.days} ${r.days === 1 ? 'day' : 'days'}`]
+  if (r && !r.enough) {
+    // Only what is short, as "have of need".
+    const short = [r.prompts < OPT_MIN_PROMPTS ? `rated prompts: ${r.prompts} of ${OPT_MIN_PROMPTS}` : '', r.days < OPT_MIN_DAYS ? `days of use: ${r.days} of ${OPT_MIN_DAYS}` : ''].filter(Boolean)
+    return [`Need ${short.join(' · ')}`]
+  }
   if (!r || !r.suggestions.length) return ['Nothing to change.']
   return [
     ...r.suggestions.flatMap(s => [

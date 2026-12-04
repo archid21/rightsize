@@ -135,7 +135,7 @@ test('a window used more than staying would have shows as a negative share', asy
 test('nothing rated yet: says so, with no table and no empty sections', async () => {
   const text = summary([])
   expect(titles(text), 'the summary still has its three blocks, each saying what it needs').toEqual(['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'])
-  expect(sectionOf(text, 'RESULTS').map(l => l.split(/ {2,}/).slice(0, 2).join(' | '))).toEqual(['Saved | Need more rated prompts', 'Extra spend | none', 'Spent | Nothing spent yet'])
+  expect(sectionOf(text, 'RESULTS').map(l => l.split(/ {2,}/).slice(0, 2).join(' | '))).toEqual(['Saved | Need unchanged prompts: 0 of 30', 'Extra spend | none', 'Spent | Nothing spent yet'])
   const more = details([])
   expect(more.split('\n').slice(0, 2)).toEqual(['rightsize report details · last 30 days', 'Nothing rated yet.'])
   expect(titles(more)).toEqual(['NOT COUNTED AS SAVINGS'])

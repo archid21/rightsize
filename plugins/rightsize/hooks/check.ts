@@ -33,7 +33,7 @@ const add = (g: Group, stay: number, actual: number) => {
 }
 
 export type Check =
-  | { ok: false; untouched: number; changed: number; need: string }
+  | { ok: false; untouched: number; changed: number; need: string; short: string }
   | {
       ok: true
       /** Prompts rightsize changed (lowered or handed to a helper), and what staying was predicted to cost, corrected, and what they cost. */
@@ -102,8 +102,8 @@ export function savingCheck(lines: readonly RunLine[]): Check {
       else add(rest, num(l.stay), num(l.actual))
     } else if (SAVING.includes(c)) changed.push(l)
   }
-  if (all.n < ALL_MIN) return { ok: false, untouched: all.n, changed: changed.length, need: `${all.n} of ${ALL_MIN} prompts left alone to compare against` }
-  if (changed.length < CHANGED_MIN) return { ok: false, untouched: all.n, changed: changed.length, need: `${changed.length} of ${CHANGED_MIN} prompts rightsize changed` }
+  if (all.n < ALL_MIN) return { ok: false, untouched: all.n, changed: changed.length, need: `${all.n} of ${ALL_MIN} prompts left alone to compare against`, short: `Need unchanged prompts: ${all.n} of ${ALL_MIN}` }
+  if (changed.length < CHANGED_MIN) return { ok: false, untouched: all.n, changed: changed.length, need: `${changed.length} of ${CHANGED_MIN} prompts rightsize changed`, short: `Need changed prompts: ${changed.length} of ${CHANGED_MIN}` }
   const overall = all.actual / all.stay
   let predicted = 0
   let corrected = 0

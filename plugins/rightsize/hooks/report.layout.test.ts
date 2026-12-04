@@ -81,11 +81,11 @@ test('RESULTS on a subscription: shares of the 5-hour limit with API-equivalent 
 test('RESULTS: worded empty states when there is too little to check', () => {
   const few = [run({ at: at(1), change: 'lower', actual: 0.5, stay: 1 }), run({ at: at(1), actual: 1 })]
   const rows = block(build(few), 'RESULTS')
-  expect(rows.find(l => l.startsWith('  Saved'))).toMatch(/^ {2}Saved {2,}Need more rated prompts/)
+  expect(rows.find(l => l.startsWith('  Saved'))).toMatch(/^ {2}Saved {2,}Need (unchanged|changed) prompts: \d+ of \d+$/)
   expect(rows.find(l => l.startsWith('  Extra spend'))).toMatch(/^ {2}Extra spend {2,}none {2,}0 step-ups$/)
   expect(rows.find(l => l.startsWith('  Spent'))).toMatch(/^ {2}Spent {2,}\$1\.50 {2,}observed$/)
   const none = block(build([]), 'RESULTS')
-  expect(none.find(l => l.startsWith('  Saved'))).toMatch(/Need more rated prompts/)
+  expect(none.find(l => l.startsWith('  Saved'))).toMatch(/Need unchanged prompts: 0 of \d+$/)
   expect(none.find(l => l.startsWith('  Spent'))).toMatch(/Nothing spent yet/)
   expect(build([]).split('\n').at(-1)).toBe('Details: /rightsize report details')
 })
@@ -115,7 +115,7 @@ test('WHAT TO CHANGE: Now, Proposed, Likely, Evidence per suggestion, then the a
     '  Apply with /rightsize optimize',
   ])
   expect(block(build(month()), 'WHAT TO CHANGE')).toEqual(['WHAT TO CHANGE', '  Nothing to change.'])
-  expect(block(build(month(), { optimize: { enough: false, prompts: 3, days: 1, suggestions: [] } }), 'WHAT TO CHANGE')[1]).toMatch(/Need more use: 3 rated prompts over 1 day/)
+  expect(block(build(month(), { optimize: { enough: false, prompts: 3, days: 1, suggestions: [] } }), 'WHAT TO CHANGE')[1]).toBe('  Need rated prompts: 3 of 30 · days of use: 1 of 7')
 })
 
 test('plain text wraps at 78 columns; markdown keeps the blocks in code fences', () => {
@@ -167,4 +167,10 @@ test('details: no RECOMMENDATIONS repeat of the start tip or of keep-warm advice
   const text = build(month(), { optimize: opt, start: START, details: true })
   expect(text).not.toContain('Starting on Sonnet at medium would have')
   expect(text).not.toContain('Keep warm cost more than it saved')
+})
+
+test('WHAT TO CHANGE: the empty state names only what is short', () => {
+  const need = (prompts: number, days: number) => block(build(month(), { optimize: { enough: false, prompts, days, suggestions: [] } }), 'WHAT TO CHANGE')[1]
+  expect(need(107, 3)).toBe('  Need days of use: 3 of 7')
+  expect(need(12, 9)).toBe('  Need rated prompts: 12 of 30')
 })

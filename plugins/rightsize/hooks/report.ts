@@ -1539,7 +1539,7 @@ export function buildReport(
   const saved = check.ok ? overallCheck(check) : undefined
   const result = (label: string, value: string, note = '') => `${label.padEnd(11)}  ${value}${note ? `   ${note}` : ''}`
   const resultLines = [
-    result('Saved', saved ? figure(saved.savedLo, saved.savedHi) : `${need}${!check.ok && check.untouched + check.changed > 0 ? `: ${check.need}` : ''}`, saved ? `checked on ${saved.prompts.toLocaleString('en-US')} prompts` : ''),
+    result('Saved', saved ? figure(saved.savedLo, saved.savedHi) : check.ok ? need : check.short, saved ? `checked on ${saved.prompts.toLocaleString('en-US')} prompts` : ''),
     result('Extra spend', extra >= 0.005 ? figure(extra, extra) : 'none', plural(stepUps, 'step-up')),
     result('Spent', thirty.t.spent >= 0.005 ? figure(thirty.t.spent, thirty.t.spent, false) : 'Nothing spent yet', thirty.t.spent >= 0.005 ? 'observed' : ''),
   ]

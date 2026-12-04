@@ -2,7 +2,7 @@
 
 Every rightsize feature: how it works and what it gives you.
 
-Current release: 0.17.0
+Current release: 0.17.1
 
 **Since** is the release that added the feature. `Unreleased` means it is on `main` but not in a release yet. Every setting, with its options: [SETTINGS.md](SETTINGS.md). Every rule and number: [HOW-IT-DECIDES.md](HOW-IT-DECIDES.md).
 

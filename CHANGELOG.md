@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1 (2026-12-04)
+
+- **Plugin directory check fixed.** The Context fill code and three local names used `$` in ways the Claude plugin directory does not read as plain. No behavior changes.
+
 ## 0.17.0 (2026-12-04)
 
 - **The Cache row shows what replying now costs beside what coming back cold costs.** `▰▰▰▰▱ 42m · now ~$0.02 · cold ~$0.63` (on a subscription, shares such as `now ~0.1% · cold ~4%`). On a narrow terminal the row drops the `now` cost first, then the bar; the minutes, the cold time and the cold cost stay.

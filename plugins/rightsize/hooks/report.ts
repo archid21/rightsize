@@ -5,10 +5,10 @@ import type { StepUpCause } from './struggle'
 import { MISS_MIN, type Versions, checkTotals, missRates, missTotals, unsureOutcomes, unsurePaused } from './misses'
 import type { StartBlock } from './start'
 import type { TrimSavings, TrimSum } from './trim'
-import { checkRows, savingCheck } from './check'
+import { checkRows, overallCheck, savingCheck } from './check'
 import { resultRows, results, type ChangeLine } from './results'
 import type { OptResult } from './optimize'
-import { changeText, spikeText, spikes, topText, topTasks, whereItWent, whereText } from './spend'
+import { changeRows, spikeText, spikes, topText, topTasks, whereItWent, whereText } from './spend'
 
 // /rightsize report: what the mod saved, what it cost to run, and what went
 // wrong, read from its run log. Pure functions, no engine calls.
@@ -598,7 +598,6 @@ function lifetimeSince(life: Lifetime | undefined, lines: readonly RunLine[]) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-const DAYS_30 = 'in the last 30 days'
 
 /** Hours from minutes, for a sentence or a cell: "~22–23 h"; under two hours, minutes: "~8–16 min", "under 16 min". */
 function workTime(m: Share) {
@@ -1505,80 +1504,96 @@ export function buildReport(
   const warm = keepWarm(month)
   if (opts.details) return detailsReport()
 
-  const nothing = thirty.empty
-  const out = ['rightsize report · last 30 days', ...(nothing ? [cols[3]?.empty ? 'Nothing rated yet.' : 'Nothing rated in the last 30 days.'] : headline(thirty, sub).flatMap(h => para(h)))]
-  if (opts.measureFrom) out.push(`Cost measurement restarted on ${opts.measureFrom.slice(0, 10)}.`)
-  // Where the money went (P-92, ADR 0104): the last 7 days by type, model and who ran it; spikes; the costliest tasks; what optimize would change.
+  // Where the money went (P-92, ADR 0104) and what optimize would change are in the summary; the rest of the old summary is in details.
   const rates = sub ? windowRates(lines, 'five_hour') : undefined
   const fmt = (usd: number) => costTag(usd, sub, rates)
-  // Long rows wrap under their start in the plain text; the desktop app's code fence keeps them whole.
-  const spend = (t: string, rows: readonly string[]) => (md ? section(t, rows) : ['', t, ...rows.flatMap(r => wrap(r, '  ', '      ', 78))])
-  out.push(
-    ...spend('Where it went (7 days)', whereText(whereItWent(lines, opts.now), fmt)),
-    ...spend('Spikes', spikeText(spikes(lines, opts.now), fmt)),
-    ...spend('Top 5 tasks (7 days)', topText(topTasks(lines, opts.now, 5), fmt)),
-    ...spend('What to change', changeText(opts.optimize, fmt)),
-  )
-  // Saving check: prompts rightsize left alone show how far its "staying" prediction is off; the changed prompts are re-priced by it (ADR 0055).
-  // The headline is the overall saving over all prompts not overridden; the changed prompts alone are in details.
-  const check = checkRows(savingCheck(month), sub)
-  const checkTitle = `SAVING CHECK (last 30 days${sub ? ', API prices' : ''})`
-  if (check.table.length || check.notes.length) out.push('', checkTitle, ...check.lead.flatMap(n => para(n, md ? '' : '  ')), ...indent(check.table), ...check.notes.flatMap(n => para(n, md ? '' : '  ')))
-  // Did it work?: each setting you changed, your prompts after it against before it (ADR 0054). Measured, not estimated.
-  const worked = resultRows(results(lines, opts.changes ?? [], opts.now))
-  if (worked.length) out.push(...section('DID IT WORK? (measured on your prompts)', worked))
-  // What rightsize did: counts only, from the run log. No cost figure, so none can disagree with /usage.
-  const did = didRows(thirty, warm)
-  if (did.length) out.push(...section('WHAT RIGHTSIZE DID (last 30 days)', grid(did)))
-  // Watch only: what rightsize would have done, and what that would have saved, against staying. Nothing was applied.
-  const watched = watchLine(month, sub, opts.watching === true)
-  if (watched) out.push('', ...para(watched))
-  // Where output cost goes, from the run lines that measured it (0.13 on): a share, so no dollar figure.
-  const output = outputShareLine(month, sub)
-  if (output) out.push('', ...para(output))
-
-  // What to do, from the sections in details: the start, keep warm. Then what needs no action.
-  const recs = [
-    start?.tip,
-    warm && warm.net <= -0.005 ? `Keep warm cost more than it saved (${tildeMoney(-warm.net)} more${sub ? ' at API prices' : ''}). Set Before the cache goes cold to a shorter keep warm, or to ask (/config).` : undefined,
-  ].filter((n): n is string => !!n)
-  const notes = [
-    ...(start?.fits ? [`Checked, no change needed: ${start.fits}.`] : []),
-    ...(accuracy.note ? [`Paused: ${accuracy.note}`] : []),
-  ]
-  if (recs.length || notes.length) {
-    out.push('', 'RECOMMENDATIONS')
-    recs.forEach((r, i) => out.push(...(md ? [`${i + 1}. ${r}`] : wrap(r, `  ${i + 1}. `, '     ', 78))))
-    for (const n of notes) out.push(...(md ? [`- ${n}`] : wrap(n, '  ', '  ', 78)))
+  const unit = !sub ? 'API $' : rates ? 'share of 5h limit (API-eq. $)' : 'API-eq. $'
+  const day = (ms: number) => {
+    const d = new Date(ms)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   }
+  const title = `rightsize report · 30 days · ${day(opts.now - 30 * DAY)} – ${day(opts.now)} · ${unit}`
+  const out = md ? [title] : wrap(title, '', '  ', 78)
 
-  // One line on fixed context, then where the full breakdown is: trim owns it (ADR 0041, 0058).
-  out.push('', ...(fixed ? para(fixed) : []), ...para('For the full context breakdown, use `/usage` and `/trim:context`.'))
-  const foot = [
-    ...(nothing ? [] : ['Details: /rightsize report details']),
-    `Estimates: actual cost against staying at your own model and effort, after the cost of rating prompts${month.some(l => l.kind === 'warm') ? ' and keeping the cache warm' : ''}.`,
-    ...(cols.some(s => s.t.extra > 0.005) ? ["Extra on hard prompts: raising effort or using a stronger model, for better answers. It isn't taken off the saving."] : []),
-    ...(sub && cols.some(s => s.kept?.mins) ? ["Extra work time is Claude's working time at your usual pace."] : []),
-    ...(sub && cols.some(s => s.kept) ? ['Ranges: the rate limits report whole percents.'] : []),
-    ...(cols[3]?.empty ? [] : [`Lifetime counts from ${lifetimeSince(opts.lifetime, lines)}.`]),
-    ...(sub ? ['Dollar figures are API prices: what the same use would cost on the API. You pay only your subscription.'] : []),
+  // RESULTS: the checked saving as a range, what harder work cost on top, the net of the two, and what was spent. Each on its own line.
+  const check = savingCheck(month)
+  const need = 'Need more rated prompts'
+  const dollars = (usd: number, estimate: boolean) => (estimate ? tildeMoney(usd) : money(usd))
+  const signed = (lo: number, hi: number, estimate: boolean): string => {
+    if (lo >= 0) return Math.abs(hi - lo) < 0.005 || tildeMoney(lo) === tildeMoney(hi) ? dollars(hi, estimate) : `${dollars(lo, estimate)}–${money(hi)}`
+    if (hi <= 0) return `-${signed(-hi, -lo, estimate)}`
+    return `-${money(-lo)} to ${money(hi)}`
+  }
+  const figure = (lo: number, hi: number, estimate = true) => {
+    const dollar = signed(lo, hi, estimate)
+    if (!sub) return dollar
+    if (!rates) return `${dollar} API-eq.`
+    const ends = [lo, hi].flatMap(u => [shareOf(u, rates).lo, shareOf(u, rates).hi])
+    const a = Math.min(...ends)
+    const b = Math.max(...ends)
+    const share = Math.abs(a) < 0.05 && Math.abs(b) < 0.05 ? 'under 0.1%' : a >= 0 ? bandShareText({ lo: a, hi: b }) : b <= 0 ? `-${bandShareText({ lo: -b, hi: -a })}` : `-${bandShareText({ lo: -a, hi: -a })} to ${bandShareText({ lo: b, hi: b })}`
+    return `${share} of 5h limit (API-eq. ${dollar})`
+  }
+  const extra = thirty.t.extra
+  const stepUps = thirty.t.changed.raise + thirty.t.changed['delegate-up']
+  const saved = check.ok ? overallCheck(check) : undefined
+  const result = (label: string, value: string, note = '') => `${label.padEnd(11)}  ${value}${note ? `   ${note}` : ''}`
+  const resultLines = [
+    result('Saved', saved ? figure(saved.savedLo, saved.savedHi) : `${need}${!check.ok && check.untouched + check.changed > 0 ? `: ${check.need}` : ''}`, saved ? `checked on ${saved.prompts.toLocaleString('en-US')} prompts` : ''),
+    result('Extra spend', extra >= 0.005 ? figure(extra, extra) : 'none', plural(stepUps, 'step-up')),
+    result('Spent', thirty.t.spent >= 0.005 ? figure(thirty.t.spent, thirty.t.spent, false) : 'Nothing spent yet', thirty.t.spent >= 0.005 ? 'observed' : ''),
   ]
-  out.push('', ...foot.flatMap(f => para(f)))
+  // Long rows wrap under their start in the plain text; the desktop app's code fence keeps them whole.
+  const spend = (t: string, rows: readonly string[]) => (md ? section(t, rows) : ['', t, ...rows.flatMap(r => hang(r, '  '))])
+  const hang = (row: string, base: string) => {
+    const lead = /^ */.exec(row)?.[0] ?? ''
+    return wrap(row.slice(lead.length), base + lead, `${base}${lead}  `, 78)
+  }
+  // One label and its rows: a single row follows the label; several go under it.
+  const labeled = (label: string, rows: readonly string[]) => (rows.length === 1 ? [`${label}  ${rows[0]}`] : [label, ...rows.map(r => `  ${r}`)])
+  out.push(
+    ...spend('RESULTS', resultLines),
+    ...spend('WHERE IT WENT · last 7 days', [
+      ...labeled('Biggest driver', whereText(whereItWent(lines, opts.now), fmt)),
+      ...labeled('Spike', spikeText(spikes(lines, opts.now), fmt)),
+      ...labeled('Top tasks', topText(topTasks(lines, opts.now, 5), fmt)),
+    ]),
+    ...spend('WHAT TO CHANGE', changeRows(opts.optimize, fmt)),
+    '',
+    'Details: /rightsize report details',
+  )
   return out.join('\n')
 
   /** /rightsize report details: the sections behind the numbers, for the last 30 days. */
   function detailsReport() {
-    const out = ['rightsize report details · last 30 days']
+    const out = ['rightsize report details · last 30 days', ...(thirty.empty ? [cols[3]?.empty ? 'Nothing rated yet.' : 'Nothing rated in the last 30 days.'] : headline(thirty, sub).flatMap(h => para(h)))]
     if (opts.measureFrom) out.push(`Cost measurement restarted on ${opts.measureFrom.slice(0, 10)}.`)
     // Raw estimates: they can disagree with the checked saving, so the main view leaves them out (ADR 0058).
     if (!cols.every(s => s.empty)) out.push(...section('YOUR SAVINGS', savingsTable(cols, sub)))
-    // The Saving check on the prompts rightsize changed alone: the headline in the main view counts all prompts.
-    const changedOnly = checkRows(savingCheck(month), sub).changed
+    // Saving check: prompts rightsize left alone show how far its "staying" prediction is off; the changed prompts are re-priced by it (ADR 0055).
+    // The headline is the overall saving over all prompts not overridden; the changed prompts alone follow it.
+    const check = checkRows(savingCheck(month), sub)
+    const checkTitle = `SAVING CHECK (last 30 days${sub ? ', API prices' : ''})`
+    if (check.table.length || check.notes.length) out.push('', checkTitle, ...check.lead.flatMap(n => para(n, md ? '' : '  ')), ...indent(check.table), ...check.notes.flatMap(n => para(n, md ? '' : '  ')))
+    // The Saving check on the prompts rightsize changed alone: the headline above counts all prompts.
+    const changedOnly = check.changed
     if (changedOnly.table.length) out.push('', `SAVING CHECK: CHANGED PROMPTS ONLY (last 30 days${sub ? ', API prices' : ''})`, ...changedOnly.lead.flatMap(n => para(n, md ? '' : '  ')), ...indent(changedOnly.table))
     const summaryList = [...summaryRows(thirty, warm, sub), ...compactRows(month, sub)]
     if (summaryList.length) out.push(...section('30-DAY SUMMARY', grid(summaryList)))
     const trimmed = trimRows(opts.trim)
     if (trimmed) out.push(...section('TRIM SAVINGS (tokens, estimated)', grid(trimmed)), ...para(TRIM_NOTE, md ? '' : '  '))
+    // Did it work?: each setting you changed, your prompts after it against before it (ADR 0054). Measured, not estimated.
+    const worked = resultRows(results(lines, opts.changes ?? [], opts.now))
+    if (worked.length) out.push(...section('DID IT WORK? (measured on your prompts)', worked))
+    // What rightsize did: counts only, from the run log. No cost figure, so none can disagree with /usage.
+    const did = didRows(thirty, warm)
+    if (did.length) out.push(...section('WHAT RIGHTSIZE DID (last 30 days)', grid(did)))
+    // Watch only: what rightsize would have done, and what that would have saved, against staying. Nothing was applied.
+    const watched = watchLine(month, sub, opts.watching === true)
+    if (watched) out.push('', ...para(watched))
+    // Where output cost goes, from the run lines that measured it (0.13 on): a share, so no dollar figure.
+    const output = outputShareLine(month, sub)
+    if (output) out.push('', ...para(output))
     if (start) out.push('', `STARTING POINT  ${start.head}`, ...indent(grid(start.rows)), ...(start.note ? para(start.note, '  ') : []))
     if (fixed) out.push('', ...para(fixed))
     const ties = thirty.ties && thirty.ties.guided + thirty.ties.explored > 0 ? [['Close calls', `${thirty.ties.guided} guided, ${thirty.ties.explored} explored`]] : []
@@ -1600,6 +1615,18 @@ export function buildReport(
     // What a whole task cost against its estimate, from its first prompt to the rater's "new goal".
     const whole = wholeTaskRows(lines, opts.now, sub)
     out.push(...('rows' in whole ? section('WHOLE TASKS', grid(whole.rows)) : ['', ...(thirty.empty ? [] : para(whole.need, '', '  '))]))
+    // What to do, from the sections above: the start, keep warm. Then what needs no action.
+    const recs = [
+      start?.tip,
+      warm && warm.net <= -0.005 ? `Keep warm cost more than it saved (${tildeMoney(-warm.net)} more${sub ? ' at API prices' : ''}). Set Before the cache goes cold to a shorter keep warm, or to ask (/config).` : undefined,
+    ].filter((n): n is string => !!n)
+    const notes = [...(start?.fits ? [`Checked, no change needed: ${start.fits}.`] : []), ...(accuracy.note ? [`Paused: ${accuracy.note}`] : [])]
+    if (recs.length || notes.length) {
+      out.push('', 'RECOMMENDATIONS')
+      recs.forEach((r, i) => out.push(...(md ? [`${i + 1}. ${r}`] : wrap(r, `  ${i + 1}. `, '     ', 78))))
+      for (const n of notes) out.push(...(md ? [`- ${n}`] : wrap(n, '  ', '  ', 78)))
+    }
+    out.push('', ...para('For the full context breakdown, use `/usage` and `/trim:context`.'))
     const t = thirty.t
     const foot = [
       'Estimated: actual cost vs staying at your own model and effort.',
@@ -1608,6 +1635,9 @@ export function buildReport(
         ? [sub ? "Extra on hard prompts: what raising effort or using a stronger model would cost on the API, for better answers. It isn't taken off the saving." : "Extra on hard prompts: what raising effort or using a stronger model cost, for better answers. It isn't taken off the saving."]
         : []),
       ...(thirty.empty ? [] : [stepLine(lines, from)]),
+      ...(sub && cols.some(s => s.kept?.mins) ? ["Extra work time is Claude's working time at your usual pace."] : []),
+      ...(sub && cols.some(s => s.kept) ? ['Ranges: the rate limits report whole percents.'] : []),
+      ...(cols[3]?.empty ? [] : [`Lifetime counts from ${lifetimeSince(opts.lifetime, lines)}.`]),
       ...(sub ? ['Dollar amounts are API-equivalent: what the same use would cost on the API.'] : []),
       ...(sub ? fastCreditsLines(month) : []),
     ]

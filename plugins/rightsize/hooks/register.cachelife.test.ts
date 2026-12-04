@@ -104,7 +104,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const at = h.now
     h.files[RUNS_FILE] += `\n${Array.from({ length: 36 }, (_, i) => JSON.stringify({ kind: 'run', session: 'later', tier: 'opus', at: new Date(at + (i / 9 + 0.1) * DAY).toISOString(), actual: 0.5, requests: 1 })).join('\n')}`
     h.now = at + 5 * DAY
-    const report = (await d.command('report')).text ?? ''
+    const report = (await d.command('report details')).text ?? ''
     expect(report).toContain('DID IT WORK?')
     expect(report).toContain('Cache life: 5 minutes to 1 hour,')
     expect(report).toContain('Cheaper: 50% less per prompt than the days before')

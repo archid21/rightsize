@@ -13,14 +13,13 @@ const summary = (lines: RunLine[], opts: Opts = {}, details = false) =>
   buildReport(lines, opts.switches ?? [], { now: NOW, session: 's1', subscription: opts.subscription ?? false, markdown: opts.markdown === true, details, ...(opts.start ? { start: opts.start } : {}), ...(opts.pause !== undefined ? { pause: opts.pause } : {}), ...(opts.measureFrom ? { measureFrom: opts.measureFrom } : {}), ...(opts.lifetime ? { lifetime: opts.lifetime } : {}), ...(opts.contextWindow ? { contextWindow: opts.contextWindow } : {}), ...(opts.trimInstalled !== undefined ? { trimInstalled: opts.trimInstalled } : {}) })
 /** /rightsize report details alone. */
 const details = (lines: RunLine[], opts: Opts = {}) => summary(lines, opts, true)
-/** Both, the summary first: for checks that do not care which view a figure is in. */
-const report = (lines: RunLine[], opts: Opts = {}) => `${summary(lines, opts)}\n${details(lines, opts)}`
+/** Both, the details first (a label in both views, like Saved, reads the details' row): for checks that do not care which view a figure is in. */
+const report = (lines: RunLine[], opts: Opts = {}) => `${details(lines, opts)}\n${summary(lines, opts)}`
 /** A table row's cells (session, 7 days, 30 days), by its label. */
 const cells = (text: string, label: string) => text.split('\n').find(l => l.startsWith(`  ${label}`))?.slice(2 + label.length).trim().split(/ {2,}/)
 /** The report's section titles, in order. */
 const titles = (text: string) => text.split('\n').filter(l => /^(?:[A-Z]{3}|30-DAY)/.test(l)).map(l => l.split('  ')[0])
 /** The rows of one section, up to its blank line. */
-const SUB_FOOT = 'Dollar figures are API prices: what the same use would cost on the API. You pay only your subscription.'
 const SUB_FOOT_DETAILS = 'Dollar amounts are API-equivalent: what the same use would cost on the API. You only pay for your subscription.'
 const sectionOf = (text: string, title: string) => {
   const out = text.split('\n')
@@ -99,85 +98,35 @@ function month(): RunLine[] {
   ]
 }
 
-test('the report is laid out: title and headline, saving check, what rightsize did, recommendations, pointer, footer; details hold the raw estimates', async () => {
-  // A start tip gives RECOMMENDATIONS something to say: the fixed-context advice that used to fill it is one line now.
+test('the report is laid out: header, RESULTS, WHERE IT WENT, WHAT TO CHANGE, pointer; details hold the rest, headline first', async () => {
+  // A start tip gives RECOMMENDATIONS something to say: it is in details now.
   const start: StartBlock = { head: 'Opus at medium, 60 rated prompts in 30 days', rows: [], tip: 'Switch with /model.' }
   const opts = { subscription: true, switches: [{ at: ago(0), kept: false }, { at: ago(0), kept: true }], measureFrom: ago(18), start }
   const text = summary(month(), opts)
   const out = text.split('\n')
-  expect(out[0]).toBe('rightsize report · last 30 days')
-  expect(out[1]).toMatch(/^You got about \d+–\d+ more minutes of Claude's work from your plan\.$/)
-  expect(out[2]).toMatch(/^That is ~[\d.]+–[\d.]+% of one 5-hour window, worth ~\$[\d.]+ at API prices\.$/)
-  expect(out[3], 'the restart note is near the top').toMatch(/^Cost measurement restarted on 2026-10-0\d\.$/)
-  expect(titles(text), 'ADR 0058 order: the checked saving first; the raw estimates are in details').toEqual(['SAVING CHECK (last 30 days, API prices)', 'WHAT RIGHTSIZE DID (last 30 days)', 'RECOMMENDATIONS'])
-  expect(text).not.toMatch(/YOUR SAVINGS|30-DAY SUMMARY|TRIM SAVINGS/)
-  const pointer = out.indexOf('For the full context breakdown, use `/usage` and `/trim:context`.')
-  expect(pointer, 'the pointer follows the recommendations').toBeGreaterThan(out.indexOf('RECOMMENDATIONS'))
-  expect(out.indexOf('Details: /rightsize report details'), 'the footer follows the pointer').toBeGreaterThan(pointer)
-  expect(out.slice(-2).join(' '), 'the footer is last').toBe(SUB_FOOT)
+  expect(out[0], 'the unit is in the header').toMatch(/^rightsize report · 30 days · \d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2} · share of 5h limit/)
+  expect(titles(text), 'the three blocks, nothing else').toEqual(['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'])
+  expect(text).not.toMatch(/YOUR SAVINGS|30-DAY SUMMARY|TRIM SAVINGS|SAVING CHECK|WHAT RIGHTSIZE DID|RECOMMENDATIONS|Cost measurement restarted/)
+  expect(out.slice(-1), 'the details pointer is last').toEqual(['Details: /rightsize report details'])
   const more = details(month(), opts)
-  expect(more.split('\n')[0]).toBe('rightsize report details · last 30 days')
-  expect(titles(more)).toEqual(['YOUR SAVINGS', 'SAVING CHECK: CHANGED PROMPTS ONLY (last 30 days, API prices)', '30-DAY SUMMARY', 'STARTING POINT', 'ACCURACY', 'NOT COUNTED AS SAVINGS'])
-  expect(text, 'the main view has the overall saving').toMatch(/^ {2}Overall, rightsize cut the cost of your prompts by about /m)
-  expect(text, 'the changed prompts alone are not in the main view').not.toContain('the prompts it changed by')
-  expect(more, 'the changed prompts alone are in details').toMatch(/^ {2}rightsize cut the cost of the prompts it changed by /m)
-  const foot = more.split('\n').indexOf('Estimated: actual cost vs staying at your own model and effort.')
-  expect(more.split('\n').slice(foot + 1, foot + 3).join(' ')).toMatch(/^The saving is after the cost of rating prompts \(\$[\d.]+ API-equivalent in 30 days\)\./)
-  for (const t of [text, more]) {
-    expect(t.split('\n').filter(l => l.length > 80), 'no line past 80 characters').toEqual([])
-    expect(t, 'plain text: no markdown table or emoji').not.toMatch(/\||\*\*|---|\p{Extended_Pictographic}/u)
-    expect(t).not.toMatch(/Rightsize|Negative ROI|Rescue|Anomal/)
-  }
-})
-
-test('the savings table lines up: right edges match and every row has a cell per period', async () => {
-  const out = details(month(), { subscription: true }).split('\n')
-  const header = out.findIndex(l => l.trim().startsWith('Today'))
-  expect(out[header]?.split(/ +/).filter(Boolean)).toEqual(['Today', '7', 'days', '30', 'days', 'Lifetime'])
-  const table = out.slice(header, out.findIndex((l, i) => i > header && l === ''))
-  expect(new Set(table.map(l => l.length)).size, 'all rows end in the same column').toBe(1)
-  expect(table.length).toBeGreaterThan(4)
-  for (const l of table.slice(1)) expect(l.trim().split(/ {2,}/).length, l).toBe(5)
-  expect(cells(out.join('\n'), 'Prompts rated')).toEqual(['66'])
-})
-
-test('reports each period in columns, the window kept for a subscriber, and says when it cost more', async () => {
-  const lines = [
-    run({ change: 'lower', offered: 'lower', actual: 0.5, stay: 1, taken: 0.5, overhead: 0.01, durationMs: 60_000, before: { five_hour: 10 }, after: { five_hour: 11 } }),
-    run({ change: 'none', actual: 0.5, durationMs: 60_000, before: { five_hour: 11 }, after: { five_hour: 12 } }),
-    run({ at: ago(20), session: 'old', change: 'lower', actual: 0.1, stay: 0.1, taken: 0.1, overhead: 0.05 }),
-  ]
-  const sub = report(lines, { subscription: true })
-  expect(cells(sub, 'Prompts rated')).toEqual(['3'])
-  expect(cells(sub, 'Left as they were')).toEqual(['1 prompt'])
-  expect(cells(sub, 'Effort lowered')).toEqual(['2 prompts'])
-  expect(cells(sub, 'Cheaper model')).toEqual(['0 prompts'])
-  // 2% of the window for $1 over 2 runs and 2 minutes, give or take sqrt(2) points of rounding: $0.49 saved is ~0.3–1.7% of one window; the old session's rating calls take it to $0.44 in 30 days.
-  expect(cells(sub, '5-hour windows'), 'no roll-up yet: lifetime is every line in the logs').toEqual(['under 0.1', 'under 0.1', 'under 0.1', 'under 0.1'])
-  expect(cells(sub, 'Extra work time')).toEqual(['under 2 min', 'under 2 min', 'under 2 min', 'under 2 min'])
-  expect(cells(sub, 'Share of cost saved')).toEqual(['~33%', '~33%', '~27%', '~27%'])
-  expect(sub.replace(/\s+/g, ' '), 'the rating cost is in the details footer').toContain('The saving is after the cost of rating prompts ($0.06 API-equivalent in 30 days).')
-  expect(cells(sub, 'Value (API prices)'), 'dollars on a subscription are labelled').toEqual(['~$0.49', '~$0.49', '~$0.44', '~$0.44'])
-  expect(sub.split('\n')[1], 'a subscriber reads work time first').toBe("You got up to 2 more minutes of Claude's work from your plan.")
-  expect(sub.split('\n')[2]).toBe('That is ~0.3–1.5% of one 5-hour window, worth ~$0.44 at API prices.')
-  const api = report(lines)
-  expect(api.split('\n')[1], 'an API user reads dollars').toBe('You saved ~$0.44 (~27% of your cost).')
-  expect(cells(api, 'Share of cost saved')).toEqual(['~33%', '~33%', '~27%', '~27%'])
-  expect(api, 'no window rows and no API-equivalent note on the API').not.toMatch(/5-hour|API-equivalent|API prices/)
-  const worse = report([run({ change: 'none', overhead: 0.03 })])
-  expect(worse.split('\n')[1]).toBe('Cost ~$0.03 more than it saved.')
-  expect(cells(worse, 'Saved')).toEqual(['-$0.03', '-$0.03', '-$0.03', '-$0.03'])
-  expect(worse, 'on the API dollars are real: no label').not.toContain('API-equivalent')
-  const worseSub = report([run({ change: 'none', overhead: 0.03 })], { subscription: true })
-  expect(worseSub.split('\n')[1], 'no window measured yet: the share alone').toBe('Used more than it saved (~$0.03 more, API-equivalent).')
-  expect(cells(worseSub, 'Share of cost saved')).toEqual(['–', '–', '–', '–'])
-  expect(cells(worseSub, 'Value (API prices)')).toEqual(['-$0.03', '-$0.03', '-$0.03', '-$0.03'])
-  expect(report([run({ change: 'none' })]).split('\n')[1]).toBe('About even: savings and rating calls cancel out.')
+  const rows = more.split('\n')
+  expect(rows[0]).toBe('rightsize report details · last 30 days')
+  expect(rows[1]).toMatch(/^You got about \d+–\d+ more minutes of Claude's work from your plan\.$/)
+  expect(rows[2]).toMatch(/^That is ~[\d.]+–[\d.]+% of one 5-hour window, worth ~\$[\d.]+ at API prices\.$/)
+  expect(rows[3], 'the restart note is near the top').toMatch(/^Cost measurement restarted on 2026-10-0\d\.$/)
+  expect(titles(more)).toEqual(['YOUR SAVINGS', 'SAVING CHECK (last 30 days, API prices)', 'SAVING CHECK: CHANGED PROMPTS ONLY (last 30 days, API prices)', '30-DAY SUMMARY', 'WHAT RIGHTSIZE DID (last 30 days)', 'STARTING POINT', 'ACCURACY', 'NOT COUNTED AS SAVINGS', 'RECOMMENDATIONS'])
+  const pointer = rows.indexOf('For the full context breakdown, use `/usage` and `/trim:context`.')
+  expect(pointer, 'the pointer follows the recommendations').toBeGreaterThan(rows.indexOf('RECOMMENDATIONS'))
+  expect(more, 'the overall saving is in details').toMatch(/^ {2}Overall, rightsize cut the cost of your prompts by about /m)
+  expect(more, 'and the changed prompts alone').toMatch(/^ {2}rightsize cut the cost of the prompts it changed by /m)
+  const foot = rows.indexOf('Estimated: actual cost vs staying at your own model and effort.')
+  expect(rows.slice(foot + 1, foot + 3).join(' ')).toMatch(/^The saving is after the cost of rating prompts \(\$[\d.]+ API-equivalent in 30 days\)\./)
+  expect(rows.slice(-2).join(' '), 'the footer is last').toBe(SUB_FOOT_DETAILS)
 })
 
 test('a window used more than staying would have shows as a negative share', async () => {
   const lines = [run({ change: 'raise', actual: 0.3, stay: 0.1, taken: 0.2, overhead: 0.5, durationMs: 60_000, before: { five_hour: 10 }, after: { five_hour: 12 } })]
-  const text = summary(lines, { subscription: true })
+  const text = details(lines, { subscription: true })
   expect(text.split('\n').slice(1, 3).join(' ')).toBe('Used ~1.7–5.0% more of your 5-hour window than staying would have (~$0.50 more, API-equivalent).')
   // The table is a raw estimate: it is in the details view (ADR 0058).
   expect(cells(details(lines, { subscription: true }), '5-hour windows')?.[0]).toBe('0 to -0.1')
@@ -185,11 +134,10 @@ test('a window used more than staying would have shows as a negative share', asy
 
 test('nothing rated yet: says so, with no table and no empty sections', async () => {
   const text = summary([])
-  const out = text.split('\n')
-  expect(out.slice(0, 2)).toEqual(['rightsize report · last 30 days', 'Nothing rated yet.'])
-  expect(titles(text)).toEqual([])
-  expect(text, 'no details pointer with nothing behind it').not.toContain('/rightsize report details')
+  expect(titles(text), 'the summary still has its three blocks, each saying what it needs').toEqual(['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'])
+  expect(sectionOf(text, 'RESULTS').map(l => l.split(/ {2,}/).slice(0, 2).join(' | '))).toEqual(['Saved | Need more rated prompts', 'Extra spend | none', 'Spent | Nothing spent yet'])
   const more = details([])
+  expect(more.split('\n').slice(0, 2)).toEqual(['rightsize report details · last 30 days', 'Nothing rated yet.'])
   expect(titles(more)).toEqual(['NOT COUNTED AS SAVINGS'])
   expect(sectionOf(more, 'NOT COUNTED AS SAVINGS')).toEqual(['Nothing yet.'])
   expect(more).not.toMatch(/FIXED CONTEXT|ACCURACY|RECOMMENDATIONS/)
@@ -216,7 +164,7 @@ test('rows with nothing to say are left out', async () => {
 
 test('in the details, savings lead the table, before the summary; the main view leads with the saving check', async () => {
   const labels = (text: string) => text.split('\n').filter(l => /^ {2}\S/.test(l)).map(l => l.trim().split(/ {2,}/)[0])
-  expect(titles(summary(month(), { subscription: true }))[0], 'the checked saving comes first in the main view').toMatch(/^SAVING CHECK/)
+  expect(titles(summary(month(), { subscription: true }))[0], 'RESULTS comes first in the main view').toBe('RESULTS')
   const all = labels(details(month(), { subscription: true }))
   expect(all[0]).toBe('Extra work time')
   expect(all.indexOf('Prompts rated')).toBeGreaterThan(all.indexOf('Share of cost saved'))
@@ -362,18 +310,19 @@ test('the fixed context line advises a review only above 15% of the window', asy
   expect(fixedLine([f(W * at + 1)], W, true)).toBe('Fixed context: ~15% of the context window (30K of 200K tokens). Review it with `/trim:context`.')
   expect(fixedLine([f(W * 0.4)], W, false)).toBe('Fixed context: ~40% of the context window (80K of 200K tokens). Review it with `/context`.')
   expect(fixedLine([f(W * 0.4)], W, false)).not.toContain('/trim')
-  // In the report, in both views; the old list, its parts and its tips are gone.
+  // In the details view only; the old list, its parts and its tips are gone.
   const lines = [...month(), f(W * 0.4)]
   const text = report(lines, { contextWindow: W, trimInstalled: true })
   // The plain text wraps at 78 columns: read each line back as one.
-  expect(text.replace(/\n/g, ' ').match(/Fixed context: [^.]*\)\.(?: Review it with `[^`]+`\.)?/g)).toEqual(['Fixed context: ~40% of the context window (80K of 200K tokens). Review it with `/trim:context`.', 'Fixed context: ~40% of the context window (80K of 200K tokens). Review it with `/trim:context`.'])
+  expect(text.replace(/\n/g, ' ').match(/Fixed context: [^.]*\)\.(?: Review it with `[^`]+`\.)?/g)).toEqual(['Fixed context: ~40% of the context window (80K of 200K tokens). Review it with `/trim:context`.'])
   expect(text).not.toMatch(/FIXED CONTEXT|├─|└─|\(\/memory\)|\(\/plugin\)|\(\/mcp\)|Cut fixed context|sent with every request/)
   const low = report([...month(), f(W * 0.05)], { contextWindow: W, trimInstalled: true })
   expect(low).toContain('Fixed context: ~5% of the context window (10K of 200K tokens).\n')
   expect(low).not.toContain('Review it with')
   // Without a window the line is left out; the pointer stays.
-  expect(summary(lines)).not.toContain('Fixed context:')
-  expect(summary(lines)).toContain('For the full context breakdown, use `/usage` and `/trim:context`.')
+  expect(details(lines)).not.toContain('Fixed context:')
+  expect(details(lines)).toContain('For the full context breakdown, use `/usage` and `/trim:context`.')
+  expect(summary(lines, { contextWindow: W }), 'the main view leaves it out').not.toContain('Fixed context:')
 })
 
 test("Claude's subagents moved to a cheaper model: counted, and their saving added", async () => {
@@ -506,9 +455,9 @@ test('recommendations collect the actions, then what needs none; the block is le
     tip: 'Starting on Sonnet at medium would have cost ~33% less than Opus at medium on your last 60 rated prompts. Switch with /model.',
   }
   const lines = [...month(), handDown(true), handDown(true), handDown(false), handDown(false), handDown(false)]
-  const text = summary(lines, { start })
-  expect(titles(text)).toEqual(['SAVING CHECK (last 30 days)', 'WHAT RIGHTSIZE DID (last 30 days)', 'RECOMMENDATIONS'])
-  expect(titles(details(lines, { start }))).toEqual(['YOUR SAVINGS', 'SAVING CHECK: CHANGED PROMPTS ONLY (last 30 days)', '30-DAY SUMMARY', 'STARTING POINT', 'ACCURACY', 'NOT COUNTED AS SAVINGS'])
+  const text = details(lines, { start })
+  expect(titles(summary(lines, { start })), 'the summary leaves them out').toEqual(['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'])
+  expect(titles(text)).toEqual(['YOUR SAVINGS', 'SAVING CHECK (last 30 days)', 'SAVING CHECK: CHANGED PROMPTS ONLY (last 30 days)', '30-DAY SUMMARY', 'WHAT RIGHTSIZE DID (last 30 days)', 'STARTING POINT', 'ACCURACY', 'NOT COUNTED AS SAVINGS', 'RECOMMENDATIONS'])
   expect(sectionOf(details(lines, { start }), 'STARTING POINT')[0]).toMatch(/^Opus at medium \(yours\) +~\$12.00 per 100 prompts$/)
   const recs = sectionOf(text, 'RECOMMENDATIONS')
   // The start, numbered (the fixed-context advice is a line of its own now, ADR 0058); then the pause; long ones wrap under their text.
@@ -525,10 +474,10 @@ test('recommendations collect the actions, then what needs none; the block is le
 
 test('keep warm that cost more than it saved is a recommendation', async () => {
   const ping = (overhead: number): RunLine => ({ at: ago(0), kind: 'warm', session: 's1', warmRun: 'r1', overhead })
-  const lose = summary([run({}), ping(0.5)])
+  const lose = details([run({}), ping(0.5)])
   expect(sectionOf(lose, 'RECOMMENDATIONS').join(' ')).toBe('1. Keep warm cost more than it saved (~$0.50 more). Set Before the cache goes cold to a shorter keep warm, or to ask (/config).')
-  expect(summary([run({}), ping(0.5)], { subscription: true }).replace(/\s+/g, ' ')).toContain('(~$0.50 more at API prices)')
-  const win = summary([run({}), ping(0.1), { at: ago(0), kind: 'warmSaved', session: 's1', saved: 0.6 }])
+  expect(details([run({}), ping(0.5)], { subscription: true }).replace(/\s+/g, ' ')).toContain('(~$0.50 more at API prices)')
+  const win = details([run({}), ping(0.1), { at: ago(0), kind: 'warmSaved', session: 's1', saved: 0.6 }])
   expect(win, 'it saved more than it cost: nothing to do').not.toContain('RECOMMENDATIONS')
 })
 
@@ -571,7 +520,7 @@ test('the Time section sits after the cost sections and before the notes, within
   const text = report(lines, { start: { head: 'Opus at medium, 60 rated prompts in 30 days', rows: [], tip: 'Switch with /model.' } })
   const order = titles(text)
   expect(order.indexOf('TIME')).toBe(order.indexOf('NOT COUNTED AS SAVINGS') + 1)
-  expect(order.indexOf('RECOMMENDATIONS'), 'recommendations are in the summary, before the details').toBeLessThan(order.indexOf('TIME'))
+  expect(order.indexOf('RECOMMENDATIONS'), 'recommendations close the details, after TIME and WHOLE TASKS').toBeGreaterThan(order.indexOf('TIME'))
   expect(text.split('\n').filter(l => l.length > 80)).toEqual([])
   const md = report(lines, { markdown: true })
   const out = md.split('\n')
@@ -811,7 +760,12 @@ test('the headline, the table and the band show the window share as a range, the
 // ---- Capacity, API-equivalent cost and real spending stay apart ----------------
 
 test('on a subscription, every dollar figure in the report is labelled as API prices', async () => {
-  const text = report(month(), { subscription: true, markdown: true, switches: [{ at: ago(0), kept: false }, { at: ago(0), kept: true }] })
+  const opts = { subscription: true, markdown: true, switches: [{ at: ago(0), kept: false }, { at: ago(0), kept: true }] }
+  // The summary says it in its header unit and on each RESULTS figure.
+  const main = summary(month(), opts).split('\n')
+  expect(main[0]).toMatch(/API-eq\. \$/)
+  for (const l of main.filter(l => /^ {2}(Saved|Extra spend|Net|Spent) /.test(l) && l.includes('$'))) expect(l, 'a RESULTS figure without the label').toMatch(/API-eq\./)
+  const text = details(month(), opts)
   const lines = text.split('\n')
   // The savings table's dollar rows say it in their label, and the footer says it for the whole table.
   const table = new Set([...lines.slice(lines.indexOf('YOUR SAVINGS'), lines.indexOf('30-DAY SUMMARY')), ...lines.slice(lines.findIndex(l => l.startsWith('SAVING CHECK')), lines.indexOf('WHAT RIGHTSIZE DID (last 30 days)'))])
@@ -820,7 +774,7 @@ test('on a subscription, every dollar figure in the report is labelled as API pr
   expect(dollars.length).toBeGreaterThanOrEqual(3)
   for (const l of dollars) expect(l, 'a dollar line without the label').toMatch(/API-equivalent|API prices/)
   expect(text).toContain('Value (API prices)')
-  expect(text).toContain('Dollar figures are API prices: what the same use would cost on the API. You pay only your subscription.')
+  expect(text.replace(/\s+/g, ' ')).toContain('Dollar amounts are API-equivalent: what the same use would cost on the API.')
   expect(text).not.toMatch(/Extra spent|\bsaved \$|spent/)
   const raised = [run({ change: 'raise', offered: 'raise', actual: 0.3, stay: 0.1, taken: 0.2 })]
   const extra = report(raised, { subscription: true })
@@ -1110,8 +1064,9 @@ test('the report shows the Keep warm row, and the saving and the session total i
   const lines = [run({ change: 'lower', offered: 'lower', actual: 0.1, stay: 0.4, taken: 0.1 }), ping({ overhead: 0.1 }), kept(0.6)]
   const text = report(lines)
   // The money row is in the details view (ADR 0058); the main view counts runs and returns.
-  expect(cells(summary(lines), 'Keep warm')).toEqual(['1 run, 1 return to a warm cache'])
-  expect(cells(details(lines), 'Keep warm')).toEqual(['1 run: saved ~$0.60, cost ~$0.10, net ~$0.50 saved'])
+  const keepWarm = details(lines).split('\n').filter(l => l.startsWith('  Keep warm')).map(l => l.slice(12).trim())
+  expect(keepWarm).toEqual(['1 run: saved ~$0.60, cost ~$0.10, net ~$0.50 saved', '1 run, 1 return to a warm cache'])
+  expect(summary(lines), 'the summary leaves the row out').not.toContain('Keep warm')
   // 0.3 from the lowering, 0.6 from the return, less 0.1 of pings.
   expect(cells(text, 'Saved')).toEqual(['~$0.80', '~$0.80', '~$0.80', '~$0.80'])
   expect(text.split('\n')[1]).toBe('You saved ~$0.80 (~80% of your cost).')
@@ -1158,7 +1113,7 @@ test('lifetime: the folded roll-up plus every line after it, and runs from befor
 
 test('lifetime: the footer gives the date it counts from', () => {
   const life = foldLifetime(undefined, [SAVER({ at: ago(50) })], NOW - 30 * 24 * 60 * 60 * 1000)
-  const out = summary([SAVER({ at: ago(0) })], { lifetime: life }).replace(/\s+/g, ' ')
+  const out = details([SAVER({ at: ago(0) })], { lifetime: life }).replace(/\s+/g, ' ')
   expect(out).toMatch(/Lifetime counts from \d{4}-\d{2}-\d{2}\./)
 })
 
@@ -1279,18 +1234,18 @@ test('output line: nothing without data; a partly measured period says over how 
 
 test('the report shows the output line after what rightsize did and before the recommendations; no line without data', async () => {
   const lines = [measuredRun({ outputCost: 0.21, thinkingCost: 0.07, toolInputCost: 0.12 })]
-  const text = summary(lines)
+  const text = details(lines)
   expect(text).toContain('Output was 21% of cost: 7% thinking, 2% text, 12% code written.')
-  expect(details(lines), 'not in the details view').not.toContain('Output was')
+  expect(summary(lines), 'not in the summary').not.toContain('Output was')
   const didAt = text.indexOf('WHAT RIGHTSIZE DID')
   const at = text.indexOf('Output was')
   expect(didAt).toBeGreaterThan(-1)
   expect(at).toBeGreaterThan(didAt)
   expect(at).toBeLessThan(text.indexOf('For the full context breakdown'))
-  expect(summary([run({}), run({})]), 'runs without the fields: no line').not.toContain('Output was')
-  expect(summary([measuredRun({ at: ago(40) })]), 'measured turns older than the period: no line').not.toContain('Output was')
-  expect(summary(lines, { subscription: true })).toContain('Output was 21% of cost (API prices): ')
-  expect(summary(lines, { markdown: true })).toContain('Output was 21% of cost: 7% thinking, 2% text, 12% code written.')
+  expect(details([run({}), run({})]), 'runs without the fields: no line').not.toContain('Output was')
+  expect(details([measuredRun({ at: ago(40) })]), 'measured turns older than the period: no line').not.toContain('Output was')
+  expect(details(lines, { subscription: true })).toContain('Output was 21% of cost (API prices): ')
+  expect(details(lines, { markdown: true })).toContain('Output was 21% of cost: 7% thinking, 2% text, 12% code written.')
 })
 
 test('tuning line (P-21): last updated, runs measured, a factor per kind of work; none before a run is measured', () => {
@@ -1391,10 +1346,10 @@ test('old logs without compactSaved lines still load, with no Compacts rows', ()
 })
 
 test('a period with only an own compact is not "Nothing rated": the headline shows the saving; the person\'s compact alone still is', () => {
-  const text = summary([cs({ saved: 0.5 })])
+  const text = details([cs({ saved: 0.5 })])
   expect(text).not.toContain('Nothing rated')
   expect(text).toMatch(/saved/i)
-  expect(summary([cs({ compactSource: 'manual', saved: 0.5 })])).toContain('Nothing rated')
+  expect(details([cs({ compactSource: 'manual', saved: 0.5 })])).toContain('Nothing rated')
 })
 
 // ---- P-93: the task cost line ----------------------------------------------------------------------------------------

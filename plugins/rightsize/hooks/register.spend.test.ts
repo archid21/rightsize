@@ -28,7 +28,7 @@ test('a secret in the prompt never reaches the run line', { timeoutMs: 30000 }, 
   expect(h.files[RUNS_FILE] ?? '').not.toContain('sk-ant-api03-ABCDEFGHIJ')
 })
 
-test('/rightsize report has the four sections and reads optimize without applying it', { timeoutMs: 30000 }, async ($, on) => {
+test('/rightsize report has the three blocks and reads optimize without applying it', { timeoutMs: 30000 }, async ($, on) => {
   const NOW = Date.parse('2027-01-15T18:00:00Z')
   const DAY = 24 * 60 * 60_000
   const ago = (d: number) => new Date(NOW - d * DAY).toISOString()
@@ -43,10 +43,11 @@ test('/rightsize report has the four sections and reads optimize without applyin
   const d = drive($, h)
   await d.start('terminal')
   const text = (await d.command('report')).text ?? ''
-  const at = ['Where it went (7 days)', 'Spikes', 'Top 5 tasks (7 days)', 'What to change'].map(t => text.indexOf(`\n${t}\n`))
+  const at = ['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'].map(t => text.indexOf(`\n${t}\n`))
   expect(at.every(i => i > 0)).toBe(true)
   expect([...at].sort((a, b) => a - b)).toEqual(at)
-  expect(text).toContain('Before the cache goes cold: while it pays → off. 30-day saving')
+  expect(text).toContain('Before the cache goes cold\n')
+  expect(text).toMatch(/Likely .*30-day saving/)
   expect(text).toContain('Apply with /rightsize optimize')
   expect(h.paneOpens, 'no pane opened').toEqual([])
   expect(Object.keys(h.files).filter(p => p.endsWith('changes.jsonl')), 'nothing applied').toEqual([])

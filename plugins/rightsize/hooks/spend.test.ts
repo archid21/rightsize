@@ -166,17 +166,16 @@ test('what to change: each suggestion with its 30-day saving and label, then the
   expect(changeText({ enough: false, prompts: 3, days: 1, suggestions: [] }, usd)).toEqual(['Nothing to change.'])
 })
 
-test('the report puts the four sections in order after the headline, before the old ones', () => {
+test('the report is the header, RESULTS, WHERE IT WENT, WHAT TO CHANGE and the details pointer; the old sections are in details', () => {
   const lines = [...history(21, d => (d === 1 ? 41 : 1)), ...week().slice(0, 7)]
   const opts = { now: NOW, session: 's', subscription: false, optimize: result([suggestion({ saving: 6.68 })]) }
   const text = buildReport(lines, [], opts)
-  const at4 = ['Where it went (7 days)', 'Spikes', 'Top 5 tasks (7 days)', 'What to change'].map(h => text.indexOf(`\n${h}\n`))
-  expect(at4.every(i => i > 0)).toBe(true)
-  expect([...at4].sort((a, b) => a - b)).toEqual(at4)
-  const old = ['SAVING CHECK', 'WHAT RIGHTSIZE DID', 'For the full context breakdown'].map(h => text.indexOf(h)).filter(i => i >= 0)
-  expect(old.length).toBeGreaterThan(0)
-  for (const i of old) expect(i).toBeGreaterThan(at4[3] ?? 0)
+  const at3 = ['RESULTS', 'WHERE IT WENT · last 7 days', 'WHAT TO CHANGE'].map(h => text.indexOf(`\n${h}\n`))
+  expect(at3.every(i => i > 0)).toBe(true)
+  expect([...at3].sort((a, b) => a - b)).toEqual(at3)
+  expect(text.indexOf('\nDetails: /rightsize report details')).toBeGreaterThan(at3[2] ?? 0)
+  for (const old of ['SAVING CHECK', 'WHAT RIGHTSIZE DID', 'For the full context breakdown']) expect(text).not.toContain(old)
   expect(text.indexOf('rightsize report')).toBe(0)
-  expect(at4[0]).toBeGreaterThan(text.indexOf('\n', 0))
+  expect(at3[0]).toBeGreaterThan(text.indexOf('\n', 0))
   expect(buildReport(lines, [], { ...opts, markdown: true })).toContain('```')
 })

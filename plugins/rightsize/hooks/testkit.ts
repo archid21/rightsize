@@ -785,10 +785,12 @@ export const drive = (api: unknown, h: ReturnType<typeof engine>) => {
         origin: kind === 'plugin' ? { kind, name: 'other' } : { kind },
       }),
     command: (args: string) => e.command.run({ command: 'rightsize', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } }),
-    /** /rightsize report, then /rightsize report details, as one text. */
+    /** /rightsize report details alone. */
+    details: async () => ((await e.command.run({ command: 'rightsize', args: 'report details', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })).text ?? ''),
+    /** /rightsize report details, then /rightsize report, as one text: a label both views use (Saved) reads the details' row first. */
     report: async () => {
       const run = (args: string) => e.command.run({ command: 'rightsize', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
-      return `${(await run('report')).text ?? ''}\n${(await run('report details')).text ?? ''}`
+      return `${(await run('report details')).text ?? ''}\n${(await run('report')).text ?? ''}`
     },
   }
 }

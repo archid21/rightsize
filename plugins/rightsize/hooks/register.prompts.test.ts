@@ -1158,7 +1158,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await d.complete('t1')
       h.now = Date.now()
       // The line wraps in the plain report: read it back as one line.
-      expect((await d.command('report')).text?.replace(/\n/g, ' ').match(/Fixed context: [^.]*\)\.(?: Review it with `[^`]+`\.)?/)?.[0]).toBe(want)
+      expect((await d.command('report details')).text?.replace(/\n/g, ' ').match(/Fixed context: [^.]*\)\.(?: Review it with `[^`]+`\.)?/)?.[0]).toBe(want)
     })
   }
 

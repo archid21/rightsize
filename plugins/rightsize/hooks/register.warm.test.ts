@@ -158,8 +158,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.now = Date.now()
     // The money rows are raw estimates: they are in the details view (ADR 0058). The main view counts runs and returns only.
     const text = (await d.command('report details')).text ?? ''
-    expect(cellsOf((await d.command('report')).text ?? '', 'Keep warm'), 'the main view counts, with no money').toEqual(['1 run, 1 return to a warm cache'])
-    expect(cellsOf(text, 'Keep warm')).toEqual(['1 run: saved ~$0.63, cost ~$0.02, net ~$0.61 saved'])
+    const keepWarm = text.split('\n').filter(l => l.startsWith('  Keep warm')).map(l => l.slice(12).trim())
+    expect(keepWarm, 'the money row, then the count row (WHAT RIGHTSIZE DID, no money)').toEqual(['1 run: saved ~$0.63, cost ~$0.02, net ~$0.61 saved', '1 run, 1 return to a warm cache'])
     expect(cellsOf(text, 'Saved')?.[2]).toBe('~$0.61')
   })
 
@@ -172,8 +172,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.now = Date.now()
     const text = await d.report()
     // The money row is in the details view (ADR 0058); the main view counts the run and its returns.
-    expect(cellsOf((await d.command('report details')).text ?? '', 'Keep warm')).toEqual(['1 run: no returns, cost ~$0.13, net ~$0.13 more'])
-    expect(cellsOf((await d.command('report')).text ?? '', 'Keep warm')).toEqual(['1 run, 0 returns to a warm cache'])
+    const keepWarm = (await d.command('report details')).text?.split('\n').filter(l => l.startsWith('  Keep warm')).map(l => l.slice(12).trim())
+    expect(keepWarm, 'the money row, then the count row (WHAT RIGHTSIZE DID, no money)').toEqual(['1 run: no returns, cost ~$0.13, net ~$0.13 more', '1 run, 0 returns to a warm cache'])
     expect(text.split('\n')[1]).toBe('Cost ~$0.13 more than it saved.')
   })
 

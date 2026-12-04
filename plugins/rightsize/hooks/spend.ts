@@ -251,3 +251,22 @@ export function changeText(r: OptResult | undefined, fmt: Fmt): string[] {
   })
   return [...rows, 'Apply with /rightsize optimize']
 }
+
+/**
+ * The summary's WHAT TO CHANGE rows, the way `/rightsize optimize` orders a suggestion: Now, Proposed, Likely, Evidence under its title,
+ * then the apply line. `Likely` carries the 30-day saving when there is a figure. Words for each empty state.
+ */
+export function changeRows(r: OptResult | undefined, fmt: Fmt): string[] {
+  if (r && !r.enough) return [`Need more use: ${r.prompts} rated prompts over ${r.days} ${r.days === 1 ? 'day' : 'days'}`]
+  if (!r || !r.suggestions.length) return ['Nothing to change.']
+  return [
+    ...r.suggestions.flatMap(s => [
+      s.title,
+      `  Now       ${s.now}`,
+      `  Proposed  ${s.to} (from ${s.from})`,
+      `  Likely    ${s.after}${s.saving !== undefined ? ` · 30-day saving ${fmt(s.saving)}` : ''}`,
+      `  Evidence  ${s.basis}`,
+    ]),
+    'Apply with /rightsize optimize',
+  ]
+}

@@ -1,20 +1,23 @@
-// The context-size warning (ADR 0013, decision 1): a band row at 40, 50, 60, 70, 80 and 90% of the window, once per step per
-// conversation, with a Compact now button. It skips every step at or above the point where Claude Code compacts by itself
-// (`autoCompactThreshold`). This file is the pure part; register.tsx reads the usage, draws the row and compacts on the button.
+// The context-size warning (ADR 0013, decision 1; ADR 0111): a band row at 60, 80 and 90% of the point where Claude Code
+// compacts by itself (`autoCompactThreshold`, else the window), once per step per conversation, with a Compact now button. This file is the pure part; register.tsx reads the usage, draws the row and compacts on the button.
 
-export const SIZE_STEPS = [40, 50, 60, 70, 80, 90] as const
+export const SIZE_STEPS = [60, 80, 90] as const
+
+/** What context percentages are of: Claude Code's auto-compact point when it reports one (as Claude Code shows it), else the window. */
+export function contextBase(window: number | undefined, autoCompactThreshold: number | undefined): number | undefined {
+  if (typeof autoCompactThreshold === 'number' && Number.isFinite(autoCompactThreshold) && autoCompactThreshold > 0) return autoCompactThreshold
+  return typeof window === 'number' && Number.isFinite(window) && window > 0 ? window : undefined
+}
 
 /**
- * The step to warn about: the highest step the conversation has reached that is above `shown` (the last step already said)
- * and whose token count is under `autoCompactThreshold` (absent: auto-compaction is off, so no step is skipped).
- * Undefined when there is none, or a figure is not a usable number.
+ * The step to warn about: the highest step, as a percent of contextBase, the conversation has reached that is above `shown`
+ * (the last step already said). Undefined when there is none, or a figure is not a usable number.
  */
 export function sizeStep(tokens: number | undefined, window: number | undefined, autoCompactThreshold: number | undefined, shown: number): number | undefined {
-  if (typeof tokens !== 'number' || typeof window !== 'number' || !Number.isFinite(tokens) || !Number.isFinite(window) || window <= 0 || tokens <= 0) return undefined
-  const percent = (tokens / window) * 100
-  const auto = typeof autoCompactThreshold === 'number' && autoCompactThreshold > 0 ? autoCompactThreshold : Infinity
-  const reached = SIZE_STEPS.filter(s => s > shown && percent >= s && (window * s) / 100 < auto)
-  return reached.at(-1)
+  const base = contextBase(window, autoCompactThreshold)
+  if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0 || base === undefined) return undefined
+  const percent = (tokens / base) * 100
+  return SIZE_STEPS.filter(s => s > shown && percent >= s).at(-1)
 }
 
 export const SIZE_COMPACT = 'size-compact'

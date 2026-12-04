@@ -149,7 +149,7 @@ import { type TrimSavings, isTrim, readTrimSavings } from './trim'
 import { TIP_FILL, TIP_NEXT, TIP_HIDE, TIP_START, TIP_STEPS, TIP_STILL_SONNET, TIP_WHY, TIP_WHY_ID, type TipStep, isTipId, tipCommandAt, tipDue, tipText } from './coldtip'
 import { LIMIT_BUTTON, LIMIT_COMPACT, LIMIT_HIDE, LIMIT_MORE, LIMIT_WHY, LIMIT_WHY_ID, effortTag, isLimitId, limitAskText, limitDue, limitText, modelTag, statusLine } from './limit'
 import { FILL_SCENE, type FillMode, fillPercent, fillScene, fillWanted } from './fill'
-import { SIZE_BUTTON, SIZE_COMPACT, SIZE_FRESH, SIZE_FRESH_BUTTON, SIZE_FRESH_COMPACT, SIZE_FRESH_COPY, SIZE_FRESH_COPY_FAILED, SIZE_FRESH_NOT_NOW, SIZE_FRESH_PASTE_BUTTONS, SIZE_FRESH_SAVING, SIZE_HIDE, SIZE_MORE, SIZE_WHY, SIZE_WHY_FRESH, SIZE_WHY_ID, isSizeId, sizeFreshNotWritten, sizeFreshNotice, sizeFreshPaste, sizeStep, sizeText } from './size'
+import { SIZE_BUTTON, contextBase, SIZE_COMPACT, SIZE_FRESH, SIZE_FRESH_BUTTON, SIZE_FRESH_COMPACT, SIZE_FRESH_COPY, SIZE_FRESH_COPY_FAILED, SIZE_FRESH_NOT_NOW, SIZE_FRESH_PASTE_BUTTONS, SIZE_FRESH_SAVING, SIZE_HIDE, SIZE_MORE, SIZE_WHY, SIZE_WHY_FRESH, SIZE_WHY_ID, isSizeId, sizeFreshNotWritten, sizeFreshNotice, sizeFreshPaste, sizeStep, sizeText } from './size'
 import { COMPACT_TEXT, INIT_HINT_MIN, NO_FRESH_HANDOFF, WRAP_HEADROOM, WRAP_TURNS, initHintText, installHintDue, installHintText, isWhatsnext, isWrapUp, noteCost } from './whatsnext'
 import { ME, REPOS, SHARED_PATH, askText, blockedByClaim, parseShared, readStarCheck, reposToAsk, type Shared } from './star'
 import { STORE_KEY as TIPS_KEY, type Tip, type TipsState, nextTip, parseState, tipById, withSeen } from './tips'
@@ -4211,7 +4211,7 @@ async function fillCheck($: EngineInterface): Promise<void> {
     }
     if (fillUnavailable) return
     const ctx = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context
-    const percent = fillPercent(ctx?.tokens, ctx?.window) ?? 0
+    const percent = fillPercent(ctx?.tokens, contextBase(ctx?.window, ctx?.breakdown?.autoCompactThreshold)) ?? 0
     await update($, CONTEXT_FILL, () => percent)
     if (backdropOwner === 'rightsize' || !fillWanted(fillMode, backdropOwner)) return
     const set = await $.theme.set({ backdrop: { scene: FILL_SCENE } })
@@ -4247,9 +4247,10 @@ async function sizeCheck($: EngineInterface) {
     const ctx = (await $.session.usage({ breakdown: 'summary' }).catch(() => undefined))?.context
     const tokens = ctx?.tokens
     const window = ctx?.window
-    if (typeof tokens === 'number' && typeof window === 'number' && window > 0 && (tokens / window) * 100 < sizeShown) sizeShown = 0 // compacted: start over
+    const base = contextBase(window, ctx?.breakdown?.autoCompactThreshold)
+    if (typeof tokens === 'number' && base !== undefined && (tokens / base) * 100 < sizeShown) sizeShown = 0 // compacted: start over
     const step = sizeStep(tokens, window, ctx?.breakdown?.autoCompactThreshold, sizeShown)
-    if (step === undefined || typeof tokens !== 'number' || typeof window !== 'number') return
+    if (step === undefined || typeof tokens !== 'number' || base === undefined) return
     // An offer, or advice with its own button (the usage-limit advice, alone or on a keep-warm row), owns the cache row: this
     // step is said at a later turn's end. A keep-warm run takes the warning beside its own line (showAdvice).
     const had = (await $.state.get(BAND).catch(() => undefined))?.value
@@ -4258,17 +4259,17 @@ async function sizeCheck($: EngineInterface) {
       return
     }
     sizeShown = step
-    const text = sizeText(step, tokens, window)
+    const text = sizeText(step, tokens, base)
     if (watching) {
-      await log($, `watch only: would warn that the context is ${step}% full (${Math.round(tokens / 1000)}K of ${Math.round(window / 1000)}K tokens)`)
+      await log($, `watch only: would warn that the context is ${step}% full (${Math.round(tokens / 1000)}K of ${Math.round(base / 1000)}K tokens)`)
       return
     }
     if (bandMode === 'off') return
     // Start fresh: only when whatsnext can do it and the window has room for a wrap-up turn. Anything else leaves Compact now alone.
-    const fresh = await freshOffered($, window - tokens)
+    const fresh = await freshOffered($, base - tokens)
     sizeFreshShown = fresh
     await showAdvice($, { text, button: SIZE_BUTTON, more: SIZE_MORE, withTimer: true, ...(fresh ? { extra: SIZE_FRESH_BUTTON } : {}) })
-    await log($, `context warning: shown at ${step}% (${Math.round(tokens / 1000)}K of ${Math.round(window / 1000)}K tokens)`)
+    await log($, `context warning: shown at ${step}% (${Math.round(tokens / 1000)}K of ${Math.round(base / 1000)}K tokens)`)
   } catch {
     // A warning must never hold up a turn.
   }
@@ -4720,8 +4721,9 @@ const timerIsOn = (band: Band | null | undefined) => timerRow !== null && !!band
 
 /** How full the conversation is, in whole percent of the window; undefined when the window or the size is not known. */
 async function contextPercent($: EngineInterface): Promise<number | undefined> {
-  const window = (await usageNow($))?.context?.window
-  return typeof window === 'number' && window > 0 && lastContext > 0 ? Math.round((lastContext / window) * 100) : undefined
+  const ctx = (await usageNow($))?.context
+  const base = contextBase(ctx?.window, ctx?.breakdown?.autoCompactThreshold)
+  return base !== undefined && lastContext > 0 ? Math.round((lastContext / base) * 100) : undefined
 }
 
 /** Draws the timer row for `turn`. Not with Cache timer off or the band off; any later row (an offer, a keep-warm run) replaces it. */

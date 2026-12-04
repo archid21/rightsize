@@ -1,26 +1,30 @@
 import { expect, test } from 'claude-code/testing'
-import { SIZE_STEPS, isSizeId, sizeStep, sizeText } from './size'
+import { SIZE_STEPS, contextBase, isSizeId, sizeStep, sizeText } from './size'
 
-test('the steps are 40, 50, 60, 70, 80 and 90 percent', async () => {
-  expect([...SIZE_STEPS]).toEqual([40, 50, 60, 70, 80, 90])
+test('the steps are 60, 80 and 90 percent', async () => {
+  expect([...SIZE_STEPS]).toEqual([60, 80, 90])
 })
 
-test('the step is the highest one reached and not yet said', async () => {
-  expect(sizeStep(79_999, 200_000, undefined, 0), 'under 40%').toBeUndefined()
-  expect(sizeStep(80_000, 200_000, undefined, 0), 'exactly 40%').toBe(40)
-  expect(sizeStep(125_000, 200_000, undefined, 0), 'jumped past 50 and 60: one warning, the highest').toBe(60)
-  expect(sizeStep(125_000, 200_000, undefined, 60), 'already said').toBeUndefined()
-  expect(sizeStep(145_000, 200_000, undefined, 60)).toBe(70)
-  expect(sizeStep(199_000, 200_000, undefined, 80)).toBe(90)
+test('the percent is of the auto-compact point when Claude Code reports one, as Claude Code shows it', async () => {
+  // A 1M window with auto-compact at 400K: 60% is 240K, 80% is 320K, 90% is 360K.
+  expect(sizeStep(239_999, 1_000_000, 400_000, 0), 'under 60%').toBeUndefined()
+  expect(sizeStep(240_000, 1_000_000, 400_000, 0), 'exactly 60%').toBe(60)
+  expect(sizeStep(330_000, 1_000_000, 400_000, 0), 'jumped past 60: one warning, the highest').toBe(80)
+  expect(sizeStep(330_000, 1_000_000, 400_000, 80), 'already said').toBeUndefined()
+  expect(sizeStep(365_000, 1_000_000, 400_000, 80)).toBe(90)
 })
 
-test('steps at or above the auto-compact point are skipped', async () => {
-  // Auto-compaction at 160K of 200K (80%): steps 40 to 70 stay; 80 (160K) is at it and 90 is above it.
-  expect(sizeStep(150_000, 200_000, 160_000, 0)).toBe(70)
-  expect(sizeStep(170_000, 200_000, 160_000, 70), 'the 80 step is at the threshold: skipped').toBeUndefined()
-  expect(sizeStep(190_000, 200_000, 160_000, 70)).toBeUndefined()
-  expect(sizeStep(170_000, 200_000, undefined, 70), 'auto-compact off: nothing skipped').toBe(80)
-  expect(sizeStep(100_000, 200_000, 0, 0), 'a threshold of 0 is no threshold').toBe(50)
+test('with no auto-compact point (off, or 0) the percent is of the window', async () => {
+  expect(sizeStep(120_000, 200_000, undefined, 0)).toBe(60)
+  expect(sizeStep(170_000, 200_000, 0, 60), 'a threshold of 0 is no threshold').toBe(80)
+  expect(sizeStep(100_000, 200_000, undefined, 0)).toBeUndefined()
+})
+
+test('contextBase: the auto-compact point, else the window', async () => {
+  expect(contextBase(1_000_000, 400_000)).toBe(400_000)
+  expect(contextBase(200_000, undefined)).toBe(200_000)
+  expect(contextBase(200_000, 0)).toBe(200_000)
+  expect(contextBase(undefined, undefined)).toBeUndefined()
 })
 
 test('unusable figures give no step', async () => {

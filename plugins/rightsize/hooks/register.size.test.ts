@@ -52,12 +52,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await turn(d, 't1')
     await turn(d, 't2')
     expect((await row($)).text, 'the second prompt takes the row away and nothing replaces it').toBe('')
-    h.contextTokens = 150_000
+    h.contextTokens = 165_000
     await turn(d, 't3')
-    expect((await row($)).text).toContain('Context is 70% full (150K of 200K')
+    expect((await row($)).text).toContain('Context is 80% full (165K of 200K')
   })
 
-  test(`under 40% there is no row (${surface})`, { timeoutMs: 30000, options: { ...API, cacheTimer: 'off' } }, async ($, on) => {
+  test(`under 60% there is no row (${surface})`, { timeoutMs: 30000, options: { ...API, cacheTimer: 'off' } }, async ($, on) => {
     const h = setup(on, 70_000)
     const d = drive($, h)
     await d.start(surface)
@@ -65,15 +65,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await row($)).text).toBe('')
   })
 
-  test(`steps at or above the auto-compact threshold are skipped (${surface})`, { timeoutMs: 30000, options: { ...API, cacheTimer: 'off' } }, async ($, on) => {
-    const h = setup(on, 170_000, 160_000)
+  test(`the percent is of the auto-compact point, as Claude Code shows it (${surface})`, { timeoutMs: 30000, options: { ...API, cacheTimer: 'off' } }, async ($, on) => {
+    const h = setup(on, 240_000, 400_000)
+    h.contextWindow = 1_000_000
     const d = drive($, h)
     await d.start(surface)
     await turn(d, 't1')
-    expect((await row($)).text, '85% full: the 80 step sits at the threshold and is skipped, so 70 is said').toContain('70%')
-    h.contextTokens = 190_000
-    await turn(d, 't2')
-    expect((await row($)).text, 'nothing above the threshold').toBe('')
+    expect((await row($)).text, '240K of a 400K auto-compact point is 60%, though only 24% of the 1M window').toContain('Context is 60% full (240K of 400K tokens)')
   })
 
   test(`Compact now compacts with rightsize's own text when whatsnext is not installed, and starts the steps over (${surface})`, { timeoutMs: 30000, options: API }, async ($, on) => {

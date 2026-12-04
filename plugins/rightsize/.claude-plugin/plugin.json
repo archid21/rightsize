@@ -334,7 +334,7 @@
     "sizeWarning": {
       "type": "string",
       "title": "Advanced · Context-size warning",
-      "description": "on: when the chat first reaches 40, 50, 60, 70, 80 or 90% of the context window, the band says so and offers Compact now. off: the warning never shows. Its Don't show again button sets this row to off.",
+      "description": "on: when the chat first reaches 60, 80 or 90% of the point where Claude Code auto-compacts (the context window when auto-compact is off), the band says so and offers Compact now. off: the warning never shows. Its Don't show again button sets this row to off.",
       "default": "on",
       "options": [
         "on",

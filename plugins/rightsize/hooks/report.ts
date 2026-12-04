@@ -1152,7 +1152,7 @@ export function taskCostLine(lines: readonly RunLine[], task: string, subscripti
   const changed = own.some(l => l.change !== undefined && l.change !== 'none')
   const saving = changed ? taskStay(lines, task) - cost : 0
   const [spent, kept] = subscription && rates ? [`used ${oneShareText(shareOf(cost, rates))} of a 5-hour window`, oneShareText(shareOf(saving, rates))] : subscription ? [`cost ${tildeMoney(cost)} API-equivalent`, tildeMoney(saving)] : [`cost ${money(cost)}`, `~${money(saving)}`]
-  return `This task ${spent}${saving > 0.005 ? ` · rightsize saved ${kept}` : ''}`
+  return `This task ${spent}${saving > 0.005 ? ` · saved ${kept}` : ''}`
 }
 
 /**

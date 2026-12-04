@@ -1,6 +1,6 @@
 import { type TestBody, expect, test } from 'claude-code/testing'
 import { CAL_STORE } from './cost'
-import { RUNS_FILE, SWITCHES_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, NO_COLD, BIG_TURN, cellsOf, engine, drive, flush, settle, untilAsked, last, mount, bandText, LOWER, NO_ONE, installTrim } from './testkit'
+import { RUNS_FILE, SWITCHES_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, NO_COLD, BIG_TURN, cellsOf, engine, drive, flush, settle, untilAsked, last, mount, bandText, menuQuestion, LOWER, NO_ONE, installTrim } from './testkit'
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`Q1 by default: it lowers on its own with no question, says so on the band once, stays low for the whole turn, and retries at the original effort (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -14,7 +14,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     expect(h.asked, 'no Lowering question: the profile decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Lowering: no rule set, the default decides (lower automatically)')
-    expect(await bandText($, surface), 'the band says who decided, once').toMatch(/^Effort lowered: medium → low\..* The default decided \(Lowering\); ⋯ changes it\.$/)
+    expect(await bandText($, surface)).toBe('Effort medium → low: one function lookup')
+    expect(await menuQuestion($, h, surface), 'the ⋯ menu says who decided, once').toMatch(/^Why: one function lookup \(.*Lowering rule; the default decided\)\. /)
     await d.step('t1', 0)
     expect(last(h.sent)?.effort, 'runs low').toBe('low')
     await d.step('t1', 5)
@@ -74,7 +75,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(DEBUG)
     expect(h.asked, 'no Raising question: the default decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Raising: no rule set, the default decides (raise automatically)')
-    expect(await bandText($, surface)).toMatch(/The default decided \(Raising\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)\. /)
     await d.step('t1')
     expect(last(h.sent)?.effort).toBe('high')
     await d.complete('t1')
@@ -97,7 +98,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = '{"level":"xhigh","model":"same","type":"review"}'
     await d.submit(DEBUG)
     expect(h.asked.length).toBe(0)
-    expect(await bandText($, surface), 'the band says it again in a new session').toMatch(/The default decided \(Raising\)/)
+    expect(await menuQuestion($, h, surface), 'the menu says it again in a new session').toMatch(/Raising rule; the default decided\)/)
     await d.step('t4')
     expect(last(h.sent)?.effort).toBe('xhigh')
     await d.complete('t4')
@@ -137,7 +138,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1', 1)
     await d.complete('t1')
     expect(h.sent.filter(s => s.turnId === 't1' && !s.agentId).every(s => s.effort === 'medium'), 'main chat effort untouched').toBe(true)
-    expect(await bandText($, surface), 'the band carries the result').toMatch(/^Sent to Fable\. \$[\d.]+ vs ~\$[\d.]+ on Opus \(~[\d.]+(%|x)/)
+    expect(await bandText($, surface), 'the band carries the result').toMatch(/^Sent to Fable: /)
     const cal = h.store[CAL_STORE] as Record<string, { n: number }>
     expect(cal['debug:delegate']?.n).toBe(1)
   })
@@ -160,7 +161,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(turn.map(s => s.model), 'every step on Opus').toEqual(['opus', 'opus'])
     expect(turn.map(s => s.effort), 'at high').toEqual(['high', 'high'])
     await d.complete('t1')
-    expect(await bandText($, surface)).toMatch(/^Review ran on Opus for this turn\. \$[\d.]+ vs ~\$[\d.]+ on Sonnet\..* The default decided \(Stronger model\); ⋯ changes it\.$/)
+    expect(await bandText($, surface)).toMatch(/^Review ran on Opus(: .+)?$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Stronger model rule; the default decided\)\. \$[\d.]+ vs ~\$[\d.]+ on Sonnet\./)
 
     // The next prompt goes back to the session's model and level.
     h.rating = NO_CHANGE
@@ -355,7 +357,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(SEARCH)
     expect(h.asked, 'no Cheaper question: the Balanced profile sends it on its own').toEqual([])
     expect(h.files[LOG_PATH] ?? '').toContain('Cheaper model: no rule set, the default decides (always send)')
-    expect(await bandText($, surface)).toMatch(/The default decided \(Cheaper model\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule; the default decided\)\. /)
     const note = last(h.submitted)?.context?.join('\n') ?? ''
     expect(note).toContain('model "haiku"')
     expect(note).toContain('finish the task yourself')
@@ -375,7 +377,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t2', 0, 'a2')
     await d.step('t2', 1)
     await d.complete('t2')
-    expect(await bandText($, surface)).toMatch(/^Sent to Haiku\. \$[\d.]+ vs ~\$[\d.]+ on Fable \(~\d+% saved\)\.?/)
+    expect(await bandText($, surface)).toMatch(/^Sent to Haiku: repo-wide search/)
   })
 
   test(`a hand-off kept in the main chat for a push is not counted as skipped (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -497,7 +499,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.files[LOG_PATH] ?? '').not.toContain('Raising: no rule set')
     const note = last(h.submitted)?.context?.join('\n') ?? ''
     expect(note).toContain('model "haiku", effort "high"')
-    expect(await bandText($, surface)).toMatch(/^Sent to Haiku · \$[\d.]+ vs ~\$[\d.]+ on Opus\./)
+    expect(await bandText($, surface)).toMatch(/^Sent to Haiku: /)
 
     h.subModel = 'claude-haiku-5-5'
     await d.step('t1', 0)
@@ -1374,7 +1376,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     h.rating = LOWER
     await d.submit(LOOKUP)
-    expect(await bandText($, surface), 'what was done, why, how confident, and who decided').toBe('Effort lowered: medium → low. Why: One function lookup. Confidence: low. The default decided (Lowering); ⋯ changes it.')
+    expect(await bandText($, surface), 'what was done and why').toBe('Effort medium → low: one function lookup')
+    expect(await menuQuestion($, h, surface), 'how confident and who decided are in the menu').toMatch(/^Why: one function lookup \(confidence low, [^;]+; Lowering rule; the default decided\)\. /)
     const ui = await mount($, surface)
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key), '👍 and 👎 are in the ⋯ menu now, not buttons').toEqual(['retry', 'fold', 'mode', 'close'])
 
@@ -1401,7 +1404,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     h.rating = HIGH
     await d.submit(DEBUG)
-    expect(await bandText($, surface)).toMatch(/Effort raised: medium → high.* The default decided \(Raising\); ⋯ changes it\.$/)
+    expect(await bandText($, surface)).toMatch(/^Effort medium → high/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)\. /)
     expect(h.asked, 'nothing asked yet').toEqual([])
     const ui = await mount($, surface)
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key), 'no marks on a raise').toEqual(['fold', 'mode', 'close'])

@@ -98,7 +98,7 @@ An "ask" answer opens its own timed dialog (it waits 30 seconds); every other an
 - Key: `taskCost`
 - Options: on · off
 - Default: on
-- on: when a prompt's last turn ends, the Prompt row says what the task cost so far, and what rightsize saved on it when it changed something and saved money: `This task cost $1.84 · rightsize saved ~$0.40` (on a subscription, `This task used ~2% of a 5-hour window · rightsize saved ~0.4%`). Nothing shows for a task under $0.05 (API-equivalent) or while a turn runs, and Band set to off hides it. off: no cost line, and a hand-off's result row says what it said before. The line goes with your next prompt.
+- on: when a prompt's last turn ends, the Prompt row says what the task cost so far, and what rightsize saved on it when it changed something and saved money: `This task cost $1.84 · saved ~$0.40`, on a second line under what rightsize did (on a subscription, `This task used ~2% of a 5-hour window · saved ~0.4%`). Nothing shows for a task under $0.05 (API-equivalent) or while a turn runs, and Band set to off hides it. off: no cost line, and a hand-off's result row shows its first line only. The line goes with your next prompt.
 
 ### Lowest effort
 

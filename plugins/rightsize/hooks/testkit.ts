@@ -805,6 +805,17 @@ export const untilAsked = async (h: { asked: unknown[] }, before: number, questi
   for (let i = 0; i < 50 && h.asked.length < before + questions; i++) await flush()
   await flush()
 }
+/** Opens the band's ⋯ menu and returns the question it asks: its first line is `Why: …`. */
+export const menuQuestion = async (api: unknown, h: { asked: { question?: string }[]; answers: unknown }, surface: string) => {
+  h.answers = {}
+  const before = h.asked.length
+  const ui = await mount(api, surface)
+  await ui.press({ key: 'mode' })
+  await untilAsked(h, before)
+  await ui.unmount()
+  // The menu's question is not one the test is about: it leaves `asked` as it was.
+  return h.asked.pop()?.question ?? ''
+}
 export const DAY = 24 * 60 * 60 * 1000
 export const PAGE = [
   '| Claude Fable 5.2 | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok | $40 / MTok |',
@@ -855,9 +866,13 @@ export async function rowText(ui: Mounted, label: string) {
 // The band's line as drawn (the prompt's row, else the cache row when it is the only one), or '' when it draws nothing.
 export async function bandText(api: unknown, surface: string) {
   const ui = await mount(api, surface)
-  const text = (await rowText(ui, 'Prompt')) || (await rowText(ui, 'Cache'))
+  const first = await rowText(ui, 'Prompt')
+  const text = first || (await rowText(ui, 'Cache'))
+  // The Prompt row's second line (the task cost line), when it has one: after the first, on its own line.
+  const texts = first ? (await ui.findAll({ type: 'Text' })).map(t => t.text ?? '') : []
+  const under = texts.slice(texts.indexOf(first) + 1).find(t => /^This task (cost|used) /.test(t))
   await ui.unmount()
-  return text
+  return under ? `${text}\n${under}` : text
 }
 export const setBand = (api: unknown, value: string) => (api as { config: { set: (x: unknown) => Promise<unknown> } }).config.set({ key: 'rightsize.band', value })
 export const LOWER = '{"level":"low","model":"same","size":"small","type":"lookup","read":2000,"write":3000,"steps":1,"reason":"one function lookup"}'

@@ -373,6 +373,8 @@ type Run = {
   fastCost?: number
   /** The turn's cost projected again from its own pace after REESTIMATE_AFTER main-chat requests (P-44). */
   reestimate?: { after: number; spent: number; projected: number }
+  /** Who decided the rule the first time it came up in a session (`the default decided`): the ⋯ menu's first line, kept for the hand-off's result row. */
+  decidedBy?: string
   /** The rater was not sure and the plan was "lower effort" (P-83): 'lowered' went down one level, 'paused' was left as it was because its unsure bucket was paused. The run line carries both, with the bucket's key. */
   unsureTry?: 'lowered' | 'paused'
   unsureKey?: string
@@ -2477,6 +2479,9 @@ function bandRows(band: Band | null | undefined, mode: BandMode) {
   return { route: shows && (band.text !== '' || !band.coldText), cold: shows && !!band.coldText }
 }
 
+/** Adds a note after the row's text: line 1 has no final period (`Effort high → low: one function lookup`), so a sentence follows after one. */
+const withNote = (text: string, note: string) => (text ? `${text}${/[.!?)]$/.test(text) ? '' : '.'} ${note}` : note)
+
 /** `low` → `Low`: the band's line starts with the level. */
 const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t)
 
@@ -2493,7 +2498,7 @@ function setBand($: EngineInterface, from: Band | null, rating = false) {
   const keepUndo = lastAuto !== null && text === '' && bandMode !== 'off'
   if (keepUndo && lastAuto) text = lastAuto.line
   const coldText = band.coldText?.replace(SESSION_TOTAL, '')
-  if (bandNote && !text.includes(bandNote)) text = `${text} ${bandNote}`
+  if (bandNote && !text.includes(bandNote)) text = withNote(text, bandNote)
   // The pause row stays on the band of the prompt it began on, with its Resume button, when a later band of the turn is set.
   const row = pauseRow
   const held = row !== null && manualPause !== null
@@ -2540,49 +2545,58 @@ const whyText = (reason: string) => {
   return r ? `Why: ${r[0]!.toUpperCase()}${r.slice(1)}.` : ''
 }
 
+/** The rater's reason for the row's first line: lowercase first letter (an acronym stays), no final period, empty when it gave none. */
+export const whyFull = (reason: string) => {
+  const r = reason.trim().replace(/[.\s]+$/, '')
+  return r && !/^[A-Z]{2}/.test(r) ? `${r[0]!.toLowerCase()}${r.slice(1)}` : r
+}
+/** The longest reason the row shows. */
+export const WHY_MAX = 40
+/** `whyFull` cut to 40 characters at a word boundary, with "…" when it was cut. */
+export const whyShort = (reason: string) => {
+  const r = whyFull(reason)
+  if (r.length <= WHY_MAX) return r
+  const cut = r.slice(0, WHY_MAX - 1)
+  const whole = r[WHY_MAX - 1] === ' ' ? cut : cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut
+  return `${whole.trimEnd().replace(/[,;:\s]+$/, '')}…`
+}
+
 /** What the band shows for a rated prompt: what was done, or what was suggested and not done. */
 const ROUTING_OFF = 'Routing is off'
 
 export function bandFor(run: Pick<Run, 'id' | 'tier' | 'normal' | 'auto' | 'delegate' | 'stay' | 'takenDelegate'> & Partial<Pick<Run, 'switchTo' | 'takenMain'>> & { rating?: Pick<Rating, 'reason' | 'type'> }, d: Decision, p: Plan): Band {
   const cur = TIER_NAME[run.tier]
-  // Why this route, and for a move to a cheaper model (a lowering or a hand-off down: the routes the miss rate scores) how confident rightsize is: the level on the band, the detail in the ⋯ menu.
-  const why = run.rating ? whyText(run.rating.reason) : ''
-  const conf = (tier: Tier) => (run.rating ? confidence(run.rating.type, tier, ownCounts, misses, versions) : undefined)
-  const sure = (tier: Tier) => {
-    const c = conf(tier)
-    return c ? `Confidence: ${c.level}.` : ''
+  // Why this route: a changed row says it on its first line, cut short (`Effort high → low: one function lookup`); the ⋯ menu gives it in full with the confidence and the rule.
+  const reason = run.rating?.reason ?? ''
+  const why = run.rating ? whyText(reason) : ''
+  const lead = (action: string) => {
+    const short = whyShort(reason)
+    return short ? `${action}: ${short}` : action
   }
+  const conf = (tier: Tier) => (run.rating ? confidence(run.rating.type, tier, ownCounts, misses, versions) : undefined)
   const sureDetail = (tier: Tier | undefined) => {
     const c = tier ? conf(tier) : undefined
-    return c ? { sure: `Confidence: ${c.level}, ${c.detail}.` } : {}
+    return c ? { sure: `confidence ${c.level}, ${c.detail}` } : {}
   }
+  const full = whyFull(reason)
+  const menu = full ? { why: full } : {}
   const more = (...parts: string[]) => parts.filter(Boolean).map(x => ` ${x}`).join('')
-  // The Prompt area is Auto (ADR 0094, Group 1): the line says what was done, in the ADR's words; the undo is the band's (autoUndo).
-  const auto = !askFirst
+  // The Prompt area is Auto (ADR 0094, Group 1): the line says what was done; the undo is the band's (autoUndo). The estimate is in the ⋯ menu (`detail`).
   if (run.switchTo) {
-    if (auto) {
-      const what = run.rating?.type === 'review' ? 'Review' : 'This prompt'
-      return { text: `${what} ran on ${TIER_NAME[run.switchTo.tier]} for this turn. ${bandCost(run.takenMain ?? 0, run.stay, cur)}${more(why)}`, acted: true, rule: 'up' }
-    }
-    return { text: `Running this review on ${TIER_NAME[run.switchTo.tier]} at ${run.switchTo.level} effort, then back to ${cur}. ${bandCost(run.takenMain ?? 0, run.stay, cur)}${more(why)}`, acted: true, rule: 'up' }
+    const what = run.rating?.type === 'review' ? 'Review' : 'This prompt'
+    return { text: lead(`${what} ran on ${TIER_NAME[run.switchTo.tier]}`), acted: true, rule: 'up', detail: bandCost(run.takenMain ?? 0, run.stay, cur), ...menu }
   }
   if (run.delegate) {
-    const to = `${TIER_NAME[run.delegate.tier]} subagent at ${run.delegate.level} effort`
-    const instead = p.kind === 'delegate' && p.instead && levelRank(p.instead) > levelRank(run.normal) ? ` instead of raising ${cur} to ${p.instead}` : ''
-    const cost = bandCost(run.takenDelegate ?? 0, run.stay, cur)
-    const text = auto ? `Sent to ${TIER_NAME[run.delegate.tier]} · ${cost.replace(/ of (\w+) usage\.$/, ' of the $1 usage.')}` : `Sending this to a ${to}${instead}. ${cost}`
-    return { text: `${text}${more(why, run.delegate.dir === 'down' ? sure(run.delegate.tier) : '')}`, acted: true, rule: run.delegate.dir, ...sureDetail(run.delegate.dir === 'down' ? run.delegate.tier : undefined) }
+    return { text: lead(`Sent to ${TIER_NAME[run.delegate.tier]}`), acted: true, rule: run.delegate.dir, detail: bandCost(run.takenDelegate ?? 0, run.stay, cur), ...menu, ...sureDetail(run.delegate.dir === 'down' ? run.delegate.tier : undefined) }
   }
   const level = d.level
   if (level) {
     const lower = levelRank(level) < levelRank(run.normal)
-    const scope = `this prompt${run.auto ? ' (automatically)' : ''}`
-    // An automatic lowering says what was done and no more: "Effort lowered: high → low."
-    const said = run.auto && lower ? `${run.normal} → ${level}` : `${run.normal} → ${level} for ${scope}`
     return {
-      text: `Effort ${lower ? 'lowered' : 'raised'}: ${said}.${more(why, lower ? sure(run.tier) : '')}`,
+      text: lead(`Effort ${run.normal} → ${level}`),
       acted: true,
       rule: lower ? 'lower' : 'raise',
+      ...menu,
       ...sureDetail(lower ? run.tier : undefined),
       // A lowering can be marked right or wrong: it was a bet on the rating.
       ...(lower ? { rate: run.id } : {}),
@@ -2593,12 +2607,12 @@ export function bandFor(run: Pick<Run, 'id' | 'tier' | 'normal' | 'auto' | 'dele
     if (p.why === NONE_FITS || p.why === ROUTING_OFF || p.why.endsWith(LOWEST_EFFORT)) return { text: `${cap(run.normal)} on ${cur} fits.`, acted: false }
     // A change was rated to fit and rightsize's own checks kept it: say which check.
     const again = run.rating && p.why.endsWith(MISS_PAUSED) ? `${run.rating.type}:${run.tier}` : undefined
-    return { text: `No change: kept ${run.normal} on ${cur}. ${p.why[0]!.toUpperCase()}${p.why.slice(1)}.${more(why, sure(run.tier))}`, acted: false, skipped: true, ...sureDetail(run.tier), ...(again ? { retryRoute: again } : {}) }
+    return { text: `No change: kept ${run.normal} on ${cur}. ${p.why[0]!.toUpperCase()}${p.why.slice(1)}.${more(why)}`, acted: false, skipped: true, ...menu, ...sureDetail(run.tier), ...(again ? { retryRoute: again } : {}) }
   }
   const what = p.kind === 'effort' ? `${p.level} effort` : p.kind === 'switch' ? `${TIER_NAME[p.tier]} at ${p.level}` : `a ${TIER_NAME[p.tier]} subagent at ${p.level}`
   const rule = p.kind === 'effort' ? (p.dir === 'lower' ? 'lower' : 'raise') : p.kind === 'switch' ? 'up' : p.dir
   const down = p.kind === 'effort' ? (p.dir === 'lower' ? run.tier : undefined) : p.kind === 'delegate' && p.dir === 'down' ? p.tier : undefined
-  return { text: `No change: ${what} would fit, kept ${run.normal} on ${cur}.${more(why, down ? sure(down) : '')}`, acted: false, rule, ...sureDetail(down) }
+  return { text: `No change: ${what} would fit, kept ${run.normal} on ${cur}.${more(why)}`, acted: false, rule, ...menu, ...sureDetail(down) }
 }
 
 async function setRule($: EngineInterface, key: keyof Choices, value: string) {
@@ -2675,6 +2689,13 @@ async function chooseBandMode($: EngineInterface) {
 
 type MenuChoice = { rule: string } | { cold: string } | { tip: string } | { cache: true } | { mode: true } | { rate: 'up' | 'down' }
 
+/** The ⋯ menu's first line, text and not an action: `Why: one function lookup (confidence low, 12 of your tasks, 4% missed; Lowering rule; the default decided). `. Empty when the band has no reason or confidence. */
+export function menuWhy(band: Pick<Band, 'why' | 'sure' | 'rule' | 'decidedBy'>) {
+  if (!band.why && !band.sure && !band.decidedBy) return ''
+  const parts = [band.sure, band.rule ? `${RULE_NAME[band.rule]} rule` : '', band.decidedBy].filter(Boolean)
+  return `Why: ${band.why ?? 'no reason given'}${parts.length ? ` (${parts.join('; ')})` : ''}. `
+}
+
 const MENU_NOTE = 'Dollar amounts on a subscription are API-equivalent: what the same use would cost on the API.'
 
 // The ⋯ menu: this band's rule options, the tip's Stop suggesting, the offer's other cache choices, and the band setting.
@@ -2691,7 +2712,7 @@ async function bandMenu($: EngineInterface, band: Band) {
   const mode: readonly [string, MenuChoice] = ['When the band shows…', { mode: true }]
   const all = [...own, ...cache, mode]
   const header = 'Options'
-  const question = `${band.sure ? `${band.sure} ` : ''}${band.detail ? `${band.detail} ` : ''}Options for this band. ${MENU_NOTE}`
+  const question = `${menuWhy(band)}${band.detail ? `${band.detail} ` : ''}Options for this band. ${MENU_NOTE}`
   // $.ui.ask takes 4 options at most: a longer list is paged, three at a time with More….
   const v = await pickFrom($, { header, question, options: all }, header, 'More options')
   if (!v) return
@@ -2948,19 +2969,21 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
       : costLine
       ? `rightsize: Sent to ${TIER_NAME[run.delegate.tier]}. ${costLine}`
       : report({ tier: run.tier, stay: run.stay, delegate: run.delegate }, actual, billing, bandMode !== 'off')
-    // A hand-off's result row says the cost line in place of the actual-versus-estimate text; the menu's estimate detail goes with it.
-    costJoined = delegated && !!costLine
+    // A hand-off's result row is line 1 as at prompt time, and the cost line under it; the estimate is in the ⋯ menu.
+    costJoined = delegated
     // Claude kept the work in the main chat: it ran as typed, so there is nothing to redo on the session's model.
     if (!delegated && lastAuto?.id === run.id) lastAuto = null
-    const detail = delegated && billing === 'subscription' && !costJoined ? { detail: `${money(actual)} vs ${money(run.stay)} on ${TIER_NAME[run.tier]}, API-equivalent.` } : {}
+    const detail = { detail: billing === 'subscription' ? `${money(actual)} vs ${money(run.stay)} on ${TIER_NAME[run.tier]}, API-equivalent.` : `${money(actual)} vs ~${money(run.stay)} on ${TIER_NAME[run.tier]}.` }
+    const said = delegated ? bandFor(run, {}, { kind: 'none', why: '' }) : undefined
     // The band shows the result in place of a transcript line; with the band off, the line stays.
     if (bandMode === 'off') $.ui.log(text)
-    else await setBand($, { text: text.replace(/^rightsize: /, ''), acted: true, rule: run.delegate.dir, ...(delegated ? { rate: run.id } : {}), ...detail })
+    else if (said) await setBand($, { ...said, ...(run.decidedBy ? { decidedBy: run.decidedBy } : {}), ...(costLine ? { line2: costLine } : {}), rate: run.id, ...detail })
+    else await setBand($, { text: text.replace(/^rightsize: /, ''), acted: true, rule: run.delegate.dir })
   }
   if (run.resized.length && bandMode !== 'off') {
     const text = resizedText(run.resized)
     const band = (await $.state.get(BAND).catch(() => undefined))?.value
-    await setBand($, band?.acted ? { ...band, text: band.text ? `${band.text} ${text}` : text } : { text, acted: true })
+    await setBand($, band?.acted ? { ...band, text: withNote(band.text, text) } : { text, acted: true })
   }
   if (costLine && !costJoined) await joinCostLine($, costLine)
   await showStatus($)
@@ -2976,8 +2999,10 @@ async function taskCostLineFor($: EngineInterface, task: string, aborted: boolea
 async function joinCostLine($: EngineInterface, line: string) {
   const band = (await $.state.get(BAND).catch(() => undefined))?.value
   const shown = !!band && (band.acted || !!band.skipped || bandMode === 'always')
-  const lead = shown && band?.text ? `${band.text} ` : ''
-  await setBand($, { ...(band ?? {}), text: `${lead}${line}`, acted: true })
+  // A row that says what rightsize did or kept gets the line under it; the plain "fits" row (and no row) says it on one line.
+  const under = shown && !!band?.text && (band.acted || !!band.skipped)
+  const lead = shown && band?.text && !under ? `${band.text} ` : ''
+  await setBand($, under ? { ...band, line2: line, acted: true } : { ...(band ?? {}), text: `${lead}${line}`, acted: true })
 }
 
 // The turn is struggling: one level up for the rest of it (never above Highest effort), the way Raise when stuck says:
@@ -8052,12 +8077,14 @@ export const register: Register = (on, options) => {
         // The first time a case comes up in a session with no rule set, the band says what decided it.
         const fresh = profileChose.filter(k => !profileNoted.has(k))
         for (const k of fresh) profileNoted.add(k)
-        const byProfile = fresh.length ? `${askFirst ? 'Changes: Ask' : 'The default'} decided (${fresh.map(k => RULE_NAME[k]).join(', ')}); ⋯ changes it.` : ''
-        const extras = [note, byProfile, idleNote].filter(Boolean).join(' ')
+        // Who decided goes in the ⋯ menu's first line, not on the row.
+        const decidedBy = fresh.length ? (askFirst ? 'Changes: Ask decided' : 'the default decided') : undefined
+        if (decidedBy) run.decidedBy = decidedBy
+        const extras = [note, idleNote].filter(Boolean).join(' ')
         const hadIdle = idleNote !== ''
         idleNote = ''
-        routeLine = extras ? `${band.text} ${extras}` : band.text
-        await setBand($, extras ? { ...band, text: routeLine, acted: band.acted || hadIdle } : band, true)
+        routeLine = extras ? withNote(band.text, extras) : band.text
+        await setBand($, extras || decidedBy ? { ...band, ...(decidedBy ? { decidedBy } : {}), text: routeLine, acted: band.acted || hadIdle } : band, true)
         const did = d.delegate ? `delegate ${d.delegate.tier}` : d.model ? `switch to ${d.model.tier} at ${d.model.level} for the turn` : d.level ? `${d.auto ? 'auto ' : ''}${d.level} for the prompt` : 'no change'
         const fit = TIERS.map(t => `${t[0]}:${r.fit[t] ?? (r.fit[t] === null ? 'no' : '?')}`).join(' ')
         if (unsureHeld) await log($, `rater not sure: prompt left alone, lowering unsure prompts is paused for ${bucket} (${unsureWindow?.misses} of the last ${unsureWindow?.n} went wrong)`)
@@ -8494,7 +8521,7 @@ export const register: Register = (on, options) => {
     const tip = shownTipNow && mode !== 'off' && !e.props.isWorking && !question && !(shown.cold && !timerIsOn(band)) && !(shown.route && band?.acted) ? tipById(shownTipNow.id) : undefined
     if (!shown.route && !shown.cold && !question && !tip) return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
-    type Row = { key: string; label: string; text: string; buttons: ReturnType<typeof Button>[]; note?: string; link?: { label: string; href: string }; tone?: Band['coldTone'] }
+    type Row = { key: string; label: string; text: string; line2?: string; buttons: ReturnType<typeof Button>[]; note?: string; link?: { label: string; href: string }; tone?: Band['coldTone'] }
     const rows: Row[] = []
     const buttons: { key: string; label: string; press: () => Promise<unknown> }[] = []
     if (band && shown.route) {
@@ -8560,7 +8587,7 @@ export const register: Register = (on, options) => {
         return <Button key={b.key} label={b.label} {...(n <= 9 ? { hotkey: String(n) } : {})} onPress={() => void b.press()} />
       })
     // Folded, the rows' own buttons are hidden: the number keys then run down the question's options only.
-    if (band && shown.route) rows.push({ key: 'route', label: 'Prompt', text: band.text, buttons: folded ? [] : numbered(buttons) })
+    if (band && shown.route) rows.push({ key: 'route', label: 'Prompt', text: band.text, ...(band.line2 ? { line2: band.line2 } : {}), buttons: folded ? [] : numbered(buttons) })
     if (band && shown.cold && band.coldText) {
       const cold = (band.cold ?? []).map(c => ({ key: `cold-${c.id}`, label: c.label, press: () => pressCold($, c.id) }))
       rows.push({ key: 'cold', label: 'Cache', text: band.coldText, buttons: folded ? [] : numbered(cold), ...(band.coldLink ? { link: band.coldLink } : {}), ...(band.coldTone ? { tone: band.coldTone } : {}) })
@@ -8651,6 +8678,7 @@ export const register: Register = (on, options) => {
             {r.link ? <Text><Link key="link" href={r.link.href} label={r.link.label} /></Text> : null}
             {single ? ends : null}
           </Box>
+          {r.line2 ? <Text key="line2">{r.line2}</Text> : null}
           {r.note ? <Text dimColor>{r.note}</Text> : null}
         </Box>
       </Box>

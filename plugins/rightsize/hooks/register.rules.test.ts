@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { CAL_STORE } from './cost'
-import { RUNS_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, NO_CHANGE, FREE_SWITCHES, NO_COLD, cellsOf, engine, drive, flush, settle, untilAsked, DAY, PAGE, OLD_PRICES, last, mount, bandText, LOWER } from './testkit'
+import { RUNS_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, NO_CHANGE, FREE_SWITCHES, NO_COLD, cellsOf, engine, drive, flush, settle, untilAsked, DAY, PAGE, OLD_PRICES, last, mount, bandText, menuQuestion, LOWER } from './testkit'
 
 for (const surface of ['desktop', 'terminal'] as const) {
   const readRuns = (h: ReturnType<typeof engine>) => (h.files[RUNS_FILE] ?? '').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>)
@@ -233,8 +233,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
   }
 
   const NOTE_ROWS: { name: string; stored: Record<string, string>; band: string | RegExp }[] = [
-    { name: 'the fixed bars moved', stored: {}, band: /^Effort lowered: medium → low\. .*so rightsize saves harder\. \(hand-off bar 90% → 95%, lowering bar 90% → 97%\)/ },
-    { name: 'stored threshold rows are ignored: the fixed bars moved', stored: { handOff: '70%', lowering: '90%' }, band: /^Effort lowered: medium → low\. .*so rightsize saves harder\. \(hand-off bar 90% → 95%, lowering bar 90% → 97%\)/ },
+    { name: 'the fixed bars moved', stored: {}, band: /^Effort medium → low\. .*so rightsize saves harder\. \(hand-off bar 90% → 95%, lowering bar 90% → 97%\)/ },
+    { name: 'stored threshold rows are ignored: the fixed bars moved', stored: { handOff: '70%', lowering: '90%' }, band: /^Effort medium → low\. .*so rightsize saves harder\. \(hand-off bar 90% → 95%, lowering bar 90% → 97%\)/ },
   ]
   for (const row of NOTE_ROWS) {
     test(`the band mentions pacing only when it moved something: ${row.name} (${surface})`, { timeoutMs: 30000, options: { band: 'always', ...row.stored } }, async ($, on) => {
@@ -297,7 +297,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     {
       name: 'Raising set in /config to automatic: followed, and the band says how full the window is and the bars that moved',
       stored: { raiseRule: 'raise automatically' },
-      want: { effort: 'high', asked: [], band: 'Effort raised: medium → high for this prompt. Why: Unknown cause. 93% of the 5-hour window is used, so rightsize saves all it can. (hand-off bar 90% → 95%, lowering bar 90% → 100%)' },
+      want: { effort: 'high', asked: [], band: 'Effort medium → high: unknown cause. 93% of the 5-hour window is used, so rightsize saves all it can. (hand-off bar 90% → 95%, lowering bar 90% → 100%)' },
     },
     {
       name: 'Raising kept by an earlier release: moved to its row at the start, and used like a row you set',
@@ -305,7 +305,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       stored: {},
       want: r => {
         expect([r.effort, r.asked]).toEqual(['high', []])
-        expect(r.band).toContain('Effort raised: medium → high for this prompt. Why: Unknown cause. 93% of the 5-hour window is used, so rightsize saves all it can.')
+        expect(r.band).toContain('Effort medium → high: unknown cause. 93% of the 5-hour window is used, so rightsize saves all it can.')
       },
     },
     { name: 'Raising set to "ask me": asked', stored: { raiseRule: 'ask me' }, answers: { Effort: 'Raise effort' }, want: r => expect([r.effort, r.asked]).toEqual(['high', ['Effort']]) },
@@ -433,7 +433,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     expect(h.asked, 'nothing is asked: the profile decides').toEqual([])
     expect(h.files[LOG_PATH] ?? '', 'no rule is set, so the profile decides').toContain('Lowering: no rule set, the default decides (lower automatically)')
-    expect(await bandText($, surface)).toMatch(/The default decided \(Lowering\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule; the default decided\)\. /)
     // A new session keeps the other rule.
     await d.start(surface)
     expect(await settingsText(d)).toContain('Raising: raise automatically')

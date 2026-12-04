@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { CAL_FULL, CAL_STORE, DEFAULT_PRICES, type Calibration, type Rating, type Situation, delegateCost, delegateKeys } from './cost'
 import { SETTINGS } from './settings'
-import { LOGS, RUNS_FILE, LOG_PATH, LEGACY_RUNS, LEGACY_SWITCHES, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, engine, drive, flush, DAY, last, bandText, LOWER } from './testkit'
+import { LOGS, RUNS_FILE, LOG_PATH, LEGACY_RUNS, LEGACY_SWITCHES, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, engine, drive, flush, DAY, last, bandText, menuQuestion, LOWER } from './testkit'
 
 for (const surface of ['desktop', 'terminal'] as const) {
   const readRuns = (h: ReturnType<typeof engine>) => (h.files[RUNS_FILE] ?? '').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>)
@@ -359,14 +359,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // The 3rd rated prompt: the status line carries the total, the band does not.
     // A third lowering, then a subagent of Claude's own moved to Haiku: the end-of-turn band is built from the third one's text.
     await d.submit(LOOKUP)
-    expect(await bandText($, surface), 'prompt 3: no total on the band').toMatch(/Effort lowered: medium → low\. Why: .+ Confidence: low\.$/)
+    expect(await bandText($, surface), 'prompt 3: no total on the band').toMatch(/^Effort medium → low: .+/)
     h.rating = '{"fit":{"haiku":"low","sonnet":"low","opus":"low","fable":"low"},"size":"small","type":"search","read":8000,"write":500,"steps":5,"reason":"list call sites"}'
     await d.step('t3', 0)
     await d.spawn('lister')
     await d.step('t3', 0, 'agent-lister')
     await d.complete('t3')
     const rebuilt = await bandText($, surface)
-    expect(rebuilt, 'the earlier text and the new sentence are both there').toMatch(/Effort lowered.*Ran Claude's subagent on Haiku \(low\) instead of Opus\./)
+    expect(rebuilt, 'the earlier text and the new sentence are both there').toMatch(/^Effort medium → low.*Ran Claude's subagent on Haiku \(low\) instead of Opus\./)
     expect(rebuilt, 'the band never carries the total').not.toContain('rightsize so far')
     expect(status(), 'the status line has it by the end of the 3rd prompt\'s turn').toMatch(/ · session (saved|cost) ~\$\d+\.\d\d( more)?$/)
   })
@@ -488,17 +488,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface), 'Lowering is the person\'s: the default did not decide it').not.toContain('decided')
     h.rating = RAISE_FEATURE
     await d.submit(DEBUG)
-    expect(await bandText($, surface), 'Raising is decided by the default: said').toMatch(/The default decided \(Raising\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface), 'Raising is decided by the default: said in the menu').toMatch(/Raising rule; the default decided\)\. /)
     expect(h.files[LOG_PATH] ?? '').toContain('Raising: no rule set, the default decides (raise automatically)')
     await d.submit(DEBUG)
     expect(h.asked, 'nothing is asked').toEqual([])
-    expect(await bandText($, surface), 'once per session').not.toContain('decided')
+    expect(await menuQuestion($, h, surface), 'once per session').not.toContain('decided')
     // A new session says it again.
     await d.start(surface)
     await d.step('t3')
     await d.complete('t3')
     await d.submit(DEBUG)
-    expect(await bandText($, surface)).toMatch(/The default decided \(Raising\)/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Raising rule; the default decided\)/)
     expect(h.store.choices, 'nothing saved').toBeUndefined()
   })
 
@@ -513,7 +513,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.submit(LOOKUP)
     expect(h.asked.map(a => a.header), 'Lowering is ask: the Effort dialog').toEqual(['Effort'])
     expect(h.files[LOG_PATH] ?? '').toContain('Lowering: no rule set, Changes: Ask decides (ask me)')
-    expect(await bandText($, surface)).toMatch(/Changes: Ask decided \(Lowering\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Lowering rule; Changes: Ask decided\)\. /)
     await d.step('t1')
     expect(last(h.sent)?.effort, 'answered Lower for this prompt').toBe('low')
     expect(h.store.choices, 'nothing saved').toBeUndefined()
@@ -531,7 +531,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.asked.map(a => a.header), 'Cheaper model is ask: the Subagent dialog').toEqual(['Subagent'])
     expect(h.files[LOG_PATH] ?? '').toContain('Cheaper model: no rule set, Changes: Ask decides (ask first)')
     expect(handedTo(h), 'answered yes').toBe('haiku')
-    expect(await bandText($, surface)).toMatch(/Changes: Ask decided \(Cheaper model\); ⋯ changes it\.$/)
+    expect(await menuQuestion($, h, surface)).toMatch(/Cheaper model rule; Changes: Ask decided\)\. /)
   })
 
   test(`Ask before changing on: Raising asks too, and a rule row you set still wins for its case (${surface})`, { timeoutMs: 30000, options: withRows({ changes: 'Ask', raiseRule: 'raise automatically' }).options }, async ($, on) => {

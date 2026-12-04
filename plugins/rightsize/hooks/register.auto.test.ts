@@ -26,7 +26,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   const HAND_OFF = '{"level":"low","model":"haiku","size":"bulky","type":"search","read":150000,"write":3000,"steps":30,"reason":"repo-wide search"}'
   const RULE_LABELS = ['Ask me each time', 'Ask first', 'Never lower', 'Lower automatically', 'Always send', 'Stay, lower effort only', 'Stay, raise effort only']
 
-  test(`Auto, a lowering: "Effort lowered: high → low", and one undo that names the level (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
+  test(`Auto, a lowering: "Effort high → low: …", and one undo that names the level (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
     const h = engine(on, HIGH_OPUS)
     const d = drive($, h)
     await d.start(surface)
@@ -34,13 +34,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t0')
     h.rating = LOWER
     await d.submit(LOOKUP)
-    expect(await bandText($, surface)).toMatch(/^Effort lowered: high → low\. Why: One function lookup\./)
+    expect(await bandText($, surface)).toBe('Effort high → low: one function lookup')
     expect(await bandText($, surface), 'no "for this prompt (automatically)"').not.toContain('automatically')
     expect(await keys($), 'one undo, then the band controls: no rule buttons').toEqual(['retry', 'fold', 'mode', 'close'])
     expect(await labelOf($, 'retry'), 'names the level; the first time it says it runs again').toBe('Redo at high (runs again)')
   })
 
-  test(`Auto, a hand-off to a cheaper helper: "Sent to Haiku · …", and Redo on Opus (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
+  test(`Auto, a hand-off to a cheaper helper: "Sent to Haiku: …", and Redo on Opus (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
     const h = engine(on, { model: 'claude-opus-5-5', effort: 'medium' })
     const d = drive($, h)
     await d.start(surface)
@@ -48,12 +48,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t0')
     h.rating = HAND_OFF
     await d.submit(SEARCH)
-    expect(await bandText($, surface)).toMatch(/^Sent to Haiku · (\$[\d.]+ vs ~\$[\d.]+ on Opus|~\d+% of the Opus usage)\./)
+    expect(await bandText($, surface)).toBe('Sent to Haiku: repo-wide search')
     expect(await keys($), 'one undo; Ask first and Stay are not on the row').toEqual(['stay', 'fold', 'mode', 'close'])
     expect(await labelOf($, 'stay')).toBe('Redo on Opus (runs again)')
   })
 
-  test(`Auto, a review from a Sonnet start: "Review ran on Opus for this turn", and Redo on Sonnet (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
+  test(`Auto, a review from a Sonnet start: "Review ran on Opus: …", and Redo on Sonnet (${surface})`, { timeoutMs: 30000, options: { cacheTimer: 'off' } }, async ($, on) => {
     const h = engine(on, { model: 'claude-sonnet-5-5', effort: 'medium', store: { [CAL_STORE]: FREE_SWITCHES } })
     const d = drive($, h)
     await d.start(surface)
@@ -61,7 +61,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t0')
     h.rating = REVIEW
     await d.submit(DEBUG)
-    expect(await bandText($, surface)).toMatch(/^Review ran on Opus for this turn\./)
+    expect(await bandText($, surface)).toMatch(/^Review ran on Opus: /)
     expect(await keys($)).toEqual(['stay', 'fold', 'mode', 'close'])
     expect(await labelOf($, 'stay')).toBe('Redo on Sonnet (runs again)')
   })
@@ -98,7 +98,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1', 0, 'a2')
     await d.step('t1', 1)
     await d.complete('t1')
-    expect(await bandText($, surface), 'the result row is the newer band row').toMatch(/^Sent to Haiku\./)
+    expect(await bandText($, surface), 'the result row is the newer band row').toMatch(/^Sent to Haiku/)
     expect(await keys($), 'the undo is still there').toEqual(['stay', 'fold', 'mode', 'close'])
     expect(await labelOf($, 'stay')).toBe('Redo on Opus (runs again)')
 

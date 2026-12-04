@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { CAL_FULL, CAL_STORE, DEFAULT_PRICES, type Calibration, type Rating, type Situation, delegateCost, delegateKeys, plan, sizeSubagent, subagentKeys, subWork } from './cost'
-import { type Engine, RUNS_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, NO_COLD, cellsOf, engine, drive, flush, settle, untilAsked, DAY, PAGE, OLD_PRICES, last, mount, bandText, setBand, LOWER } from './testkit'
+import { type Engine, RUNS_FILE, LOG_PATH, LEGACY_RUNS, LOOKUP, DEBUG, SEARCH, REVIEW, NO_CHANGE, FREE_SWITCHES, NO_COLD, cellsOf, engine, drive, flush, settle, untilAsked, DAY, PAGE, OLD_PRICES, last, mount, bandText, menuQuestion, setBand, LOWER } from './testkit'
 
 for (const surface of ['desktop', 'terminal'] as const) {
 
@@ -854,7 +854,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t2', 0, 'a2')
     await d.step('t2', 1)
     await d.complete('t2')
-    expect(await bandText($, surface)).toMatch(/^Sent to Haiku\./)
+    expect(await bandText($, surface)).toMatch(/^Sent to Haiku: /)
     expect(await buttons($), '👍 and 👎 are not buttons; the undo stays after the result row').toEqual(['stay', 'fold', 'mode', 'close'])
 
     const asks = await markFromMenu($, h, 'Mark this 👎 (wrong call)')
@@ -867,7 +867,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(feedback.length).toBe(1)
     expect(feedback[0]).toMatchObject({ kind: 'feedback', session: 'sess-1', ref: handOff?.id, value: 'down' })
     expect(typeof feedback[0]?.at).toBe('string')
-    expect(await bandText($, surface), 'the band itself stays').toMatch(/^Sent to Haiku\./)
+    expect(await bandText($, surface), 'the band itself stays').toMatch(/^Sent to Haiku: /)
     expect((await markFromMenu($, h)).flatMap(a => a.options), 'the marks go once given').not.toContain('Mark this 👍 (right call)')
     // Nothing leaves the machine: no fetch beyond the price check, and the line is only in the run log.
     expect(h.fetches).toBeLessThanOrEqual(1)
@@ -897,7 +897,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(runLines(h).filter(l => l.kind === 'feedback')).toMatchObject([{ ref: run.id, value: 'up', session: 'sess-1' }])
     expect(last(h.toasts)).toBe('Rightsize: thanks — this tunes its choices on this machine.')
     expect(await buttons($)).toEqual(['retry', 'fold', 'mode', 'close'])
-    expect(await bandText($, surface), 'one rated prompt: no session total yet').toMatch(/^Effort lowered: medium → low\. Why: .+ Confidence: low\./)
+    expect(await bandText($, surface), 'one rated prompt: no session total yet').toMatch(/^Effort medium → low: .+/)
     // The next lowering has its own id.
     await d.submit(LOOKUP)
     await d.step('t2')
@@ -917,7 +917,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // A review: the one task type whose rated raise is still taken at prompt time on Opus (ADR 0021).
     h.rating = '{"level":"high","model":"same","type":"review","read":20000,"write":3000,"steps":8,"reason":"unknown cause"}'
     await d.submit(DEBUG)
-    expect(await bandText($, surface)).toContain('Effort raised')
+    expect(await bandText($, surface)).toContain('Effort medium → high')
     expect(await buttons($)).toEqual(['fold', 'mode', 'close'])
   })
 
@@ -934,9 +934,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = SMALL_FEATURE
     await d.submit(DEBUG)
     const text = await bandText($, surface)
-    expect(text).toMatch(/^Sent to Haiku · /)
-    expect(text).toContain('Why: Small helper with tests.')
-    expect(text, 'a fresh log: the research alone').toContain('Confidence: low.')
+    expect(text).toBe('Sent to Haiku: small helper with tests')
+    expect(await menuQuestion($, h, surface), 'a fresh log: the research alone, in the menu').toMatch(/^Why: small helper with tests \(confidence low, [^;]+; Cheaper model rule; the default decided\)\. /)
     expect(await buttons($), 'the rule buttons are in the ⋯ menu').toEqual(['stay', 'fold', 'mode', 'close'])
 
     const ui = await mount($, surface)
@@ -968,9 +967,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = REVIEW
     await d.submit(DEBUG)
     const text = await bandText($, surface)
-    expect(text).toContain('Review ran on Opus for this turn')
-    expect(text).toContain('Why: Subtle bug hunt.')
-    expect(text).not.toContain('Confidence')
+    expect(text).toBe('Review ran on Opus: subtle bug hunt')
     await d.step('t1')
     await d.complete('t1')
     expect(await buttons($)).toContain('stay')
@@ -996,9 +993,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = '{"level":"high","model":"same","type":"review","read":20000,"write":3000,"steps":8,"reason":"unknown cause"}'
     await d.submit(DEBUG)
     const text = await bandText($, surface)
-    expect(text).toContain('Effort raised')
-    expect(text).toContain('Why: Unknown cause.')
-    expect(text).not.toContain('Confidence')
+    expect(text).toBe('Effort medium → high: unknown cause')
     expect(await buttons($)).not.toContain('stay')
   })
 
@@ -1010,7 +1005,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t0')
     h.rating = LOWER.replace(',"reason":"one function lookup"', '')
     await d.submit(LOOKUP)
-    expect(await bandText($, surface)).toBe('Effort lowered: medium → low. Confidence: low. The default decided (Lowering); ⋯ changes it.')
+    expect(await bandText($, surface)).toBe('Effort medium → low')
   })
 
   test(`the band says only the confidence level; the ⋯ menu question carries the counts (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -1025,7 +1020,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.rating = LOWER
     await d.submit(LOOKUP)
     const text = await bandText($, surface)
-    expect(text).toMatch(/Why: One function lookup\. Confidence: (high|medium)\. The default decided \(Lowering\); ⋯ changes it\.$/)
+    expect(text).toBe('Effort medium → low: one function lookup')
     expect(text, 'no counts on the band').not.toMatch(/of your tasks|missed|How sure/)
     h.answers = {}
     const before = h.asked.length
@@ -1033,7 +1028,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'mode' })
     await untilAsked(h, before)
     await ui.unmount()
-    expect(h.asked.at(-1)?.question).toMatch(/^Confidence: (high|medium), 12 of your tasks, \d+% missed\. Options for this band\. /)
+    expect(h.asked.at(-1)?.question).toMatch(/^Why: one function lookup \(confidence (high|medium), 12 of your tasks, \d+% missed; Lowering rule; the default decided\)\. .*Options for this band\. /)
   })
 
   // The record steers the next decisions: a model the rater has often got wrong gets no lowering.

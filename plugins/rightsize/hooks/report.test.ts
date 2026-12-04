@@ -1403,7 +1403,7 @@ const taskRun = (over: Partial<RunLine> = {}) => run({ task: 'k1', change: 'none
 
 test('taskCostLine: a task rightsize changed shows its cost and what it saved; the cost alone when nothing changed or the saving is not above 0', async () => {
   const changed = taskRun({ change: 'lower', actual: 1.84, stay: 2.24, taken: 1.84 })
-  expect(taskCostLine([changed], 'k1', false, undefined)).toBe('This task cost $1.84 · rightsize saved ~$0.40')
+  expect(taskCostLine([changed], 'k1', false, undefined)).toBe('This task cost $1.84 · saved ~$0.40')
   expect(taskCostLine([taskRun()], 'k1', false, undefined), 'nothing changed').toBe('This task cost $1.84')
   expect(taskCostLine([taskRun({ change: 'raise', actual: 1.84, stay: 1.5 })], 'k1', false, undefined), 'changed but it cost more: no saving to show').toBe('This task cost $1.84')
   expect(taskCostLine([taskRun({ change: 'lower', stay: 1.84 })], 'k1', false, undefined), 'saving of exactly 0').toBe('This task cost $1.84')
@@ -1415,7 +1415,7 @@ test('taskCostLine: the cost is taskActual and the saving is taskStay minus task
   const lines = [taskRun({ id: 'a', change: 'lower', actual: 0.6, stay: 1, overhead: 0.01 }), taskRun({ id: 'b', change: 'none', actual: 1, stay: 1, overhead: 0.01 })]
   const cost = taskActual(lines, 'k1')
   const saving = taskStay(lines, 'k1') - cost
-  expect(taskCostLine(lines, 'k1', false, undefined)).toBe(`This task cost $${cost.toFixed(2)} · rightsize saved ~$${saving.toFixed(2)}`)
+  expect(taskCostLine(lines, 'k1', false, undefined)).toBe(`This task cost $${cost.toFixed(2)} · saved ~$${saving.toFixed(2)}`)
 })
 
 test('taskCostLine: no line under $0.05, on the API or API-equivalent', async () => {
@@ -1427,7 +1427,7 @@ test('taskCostLine: no line under $0.05, on the API or API-equivalent', async ()
 test('taskCostLine: a subscription gets the share of a 5-hour window, one figure, and the saving as a share', async () => {
   const changed = taskRun({ change: 'lower', actual: 1.84, stay: 2.24 })
   // 1.84 x 0.01..0.03 is 1.8..5.5, midpoint 3.7; 0.40 x 0.01..0.03 is 0.4..1.2, midpoint 0.8
-  expect(taskCostLine([changed], 'k1', true, TASK_RATES)).toBe('This task used ~4% of a 5-hour window · rightsize saved ~0.8%')
+  expect(taskCostLine([changed], 'k1', true, TASK_RATES)).toBe('This task used ~4% of a 5-hour window · saved ~0.8%')
   expect(taskCostLine([taskRun()], 'k1', true, TASK_RATES)).toBe('This task used ~4% of a 5-hour window')
-  expect(taskCostLine([changed], 'k1', true, undefined), 'no rate yet: API-equivalent dollars, as costTag does').toBe('This task cost ~$1.84 API-equivalent · rightsize saved ~$0.40')
+  expect(taskCostLine([changed], 'k1', true, undefined), 'no rate yet: API-equivalent dollars, as costTag does').toBe('This task cost ~$1.84 API-equivalent · saved ~$0.40')
 })

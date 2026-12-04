@@ -688,7 +688,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.complete('t1')
     expect(logOf(h)).toContain('hand-off skipped: Hand-offs is off')
     expect(runLines(h).find(l => l.type === 'debug')).toMatchObject({ change: 'raise' })
-    expect(await bandText($, surface), 'the band describes the raise, not a hand-off').toMatch(/^Effort raised: medium → high/)
+    expect(await bandText($, surface), 'the band describes the raise, not a hand-off').toMatch(/^Effort medium → high/)
   })
 
   test(`Hand-offs off: Claude's own subagents stay on their model (${surface})`, { timeoutMs: 30000, options: HANDOFFS_OFF.options }, async ($, on) => {
@@ -942,7 +942,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1', 0, 'a1')
     await d.step('t1', 1)
     await d.complete('t1')
-    expect(await bandText($, surface)).toMatch(/^Sent to Haiku\. ~\d+% of Fable usage\.$/)
+    expect(await bandText($, surface)).toMatch(/^Sent to Haiku: /)
   })
 
   test(`answers saved by an earlier session show in /config at the next start, and a row you set wins over them (${surface})`, { timeoutMs: 30000, options: { raiseRule: 'never raise' } }, async ($, on) => {

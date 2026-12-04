@@ -38,6 +38,8 @@ export type RightsizeBandMode = 'when it acts' | 'always' | 'off'
 export type RightsizeBand = {
   /** The one line: what rightsize did, or that it changed nothing. */
   text: string
+  /** A second line under the row, buttons stay on the first: the task cost line, at the end of the turn. Not drawn on a folded band. */
+  line2?: string
   /** True when rightsize changed something: the band shows under "when it acts". */
   acted: boolean
   /** True when a change was rated to fit but rightsize's own checks kept it (too small a saving, too few tasks, a guard): also shows under "when it acts". */
@@ -56,8 +58,12 @@ export type RightsizeBand = {
   tipSwitch?: string
   /** The id of the run this band is about: the band offers 👍 and 👎, which tune rightsize on this machine only. */
   rate?: string
-  /** The confidence behind the band's `Confidence: high.`, for the ⋯ menu: `Confidence: high, 42 of your tasks, 4% missed.` Set only on a move to a cheaper model. */
+  /** The confidence behind the band, for the ⋯ menu's first line: `confidence high, 42 of your tasks, 4% missed`. Set only on a move to a cheaper model. */
   sure?: string
+  /** The rater's reason, lowercase with no final period, for the ⋯ menu's first line (the row shows it cut to 40 characters). */
+  why?: string
+  /** Who decided the rule the first time it came up in a session: `the default decided` or `Changes: Ask decided`. For the ⋯ menu's first line. */
+  decidedBy?: string
   /** The dollar amounts behind the line, for the ⋯ menu: the band itself shows one unit. */
   detail?: string
   /** The cache line, shown as a row of its own under `text`: the offer before the cache goes cold, or the keep-warm line. */

@@ -191,7 +191,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await mount($, surface)
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     expect(texts.slice(0, 2), 'a header line, then the labelled rows').toEqual(['rightsize', 'Prompt'])
-    expect(await rowText(ui, 'Prompt'), 'row 1 is the route text alone').toMatch(/^Effort lowered/)
+    expect(await rowText(ui, 'Prompt'), 'row 1 is the route text alone').toMatch(/^Effort (high|medium) → low/)
     expect(await coldRow($)).toBe('Goes cold in 55 min ▰▰▰▰▰▰▰▰▰▱ (19:00) · coming back after costs about $0.63')
     await ui.unmount()
     expect((await bandButtons($)).map(b => b[0]), '⋯ and × on the header; the route buttons; then the cache button').toEqual(['fold', 'mode', 'close', 'retry', 'cold-2h'])

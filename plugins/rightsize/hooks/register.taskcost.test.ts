@@ -47,8 +47,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface), 'still running').not.toContain('This task cost')
     await d.complete('t1')
     const text = await bandText($, surface)
-    expect(text).toMatch(/^Effort lowered: high → low\. .*This task cost \$0\.\d\d · rightsize saved ~\$[\d.]+$/)
-    expect(text, 'the cost line follows the rest of the row').toContain('Why: One function lookup.')
+    expect(text).toMatch(/^Effort high → low: one function lookup\nThis task cost \$0\.\d\d · saved ~\$[\d.]+$/)
     expect(text, 'no estimate comparison').not.toMatch(/vs ~|% saved/)
     expect((await buttons($)).find(b => b.key === 'retry')?.label, 'the undo stays').toMatch(/^Redo at high/)
   })
@@ -89,7 +88,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.stepCost = 0.1
     await turn(d, h, 't1', LOOKUP, BIG_LOWER)
     const text = await bandText($, surface)
-    expect(text).toMatch(/^Effort lowered: high → low\./)
+    expect(text).toBe('Effort high → low: one function lookup')
     expect(text).not.toContain('This task cost')
   })
 
@@ -126,7 +125,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await bandText($, surface)).toMatch(/^Low on Opus fits\. This task cost \$0\.\d\d$/)
   })
 
-  test(`a hand-off: "Sent to Haiku." and the cost line, with no estimate comparison (${surface})`, { timeoutMs: 30000, options: OPTS }, async ($, on) => {
+  test(`a hand-off: "Sent to Haiku: …" and the cost line, with no estimate comparison (${surface})`, { timeoutMs: 30000, options: OPTS }, async ($, on) => {
     const h = engine(on, { model: 'claude-opus-5-5', effort: 'medium' })
     // Run lines are stamped with the real time; the 30-day window counts back from the kit's clock.
     h.now = Date.now()
@@ -142,7 +141,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1', 1)
     await d.complete('t1')
     const text = await bandText($, surface)
-    expect(text).toMatch(/^Sent to Haiku\. This task cost \$0\.\d\d( · rightsize saved ~\$[\d.]+)?$/)
+    expect(text).toMatch(/^Sent to Haiku: repo-wide search\nThis task cost \$0\.\d\d( · saved ~\$[\d.]+)?$/)
     expect(text).not.toMatch(/vs ~|% saved/)
   })
 
@@ -157,7 +156,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     h.stepCost = 0.5
     await turn(d, h, 't1', LOOKUP, BIG_LOWER)
     const text = await bandText($, surface)
-    expect(text).toMatch(/This task used (~[\d.]+%|under 0\.1%) of a 5-hour window( · rightsize saved (~[\d.]+%|under 0\.1%))?$/)
+    expect(text).toMatch(/This task used (~[\d.]+%|under 0\.1%) of a 5-hour window( · saved (~[\d.]+%|under 0\.1%))?$/)
     expect(text, 'no dollars on a subscription').not.toMatch(/\$/)
   })
 }

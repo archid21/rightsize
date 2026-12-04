@@ -890,10 +890,13 @@ const TUNED_SHOWN = 5
  * those measured, and each factor is a kind of work's main-chat estimate multiplier (1.0x: the estimate matched the cost).
  * Nothing until a run has been measured.
  */
-export function calibrationLine(cal: Calibration, at?: string): string | undefined {
+export function calibrationLine(cal: Calibration, at?: string, seeded?: { runs: number; live: Calibration }): string | undefined {
   const routes = ['main', 'delegate', 'subagent'] as const
-  const runs = TASK_TYPES.reduce((sum, t) => sum + routes.reduce((n, r) => n + (cal[calKey(t, r)]?.n ?? 0), 0), 0)
-  if (runs <= 0) return undefined
+  // The runs measured are the live ones: seeded runs (P-95) count half in `cal`, so they are named on their own.
+  const measured = seeded?.live ?? cal
+  const runs = TASK_TYPES.reduce((sum, t) => sum + routes.reduce((n, r) => n + (measured[calKey(t, r)]?.n ?? 0), 0), 0)
+  const from = seeded && seeded.runs > 0 ? `seeded from ${plural(seeded.runs, 'past prompt')}` : ''
+  if (runs <= 0 && !from) return undefined
   const kinds = TASK_TYPES.flatMap(t => {
     const e = cal[calKey(t, 'main')]
     return e ? [{ t, n: e.n, f: factor(cal, calKey(t, 'main')) }] : []
@@ -902,7 +905,8 @@ export function calibrationLine(cal: Calibration, at?: string): string | undefin
   const more = kinds.length > TUNED_SHOWN ? `, and ${kinds.length - TUNED_SHOWN} more` : ''
   const on = at && Number.isFinite(Date.parse(at)) ? new Date(Date.parse(at)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' }) : 'not recorded'
   const factors = shown.length ? ` Factor by kind of work, in the main chat (1.00x means the estimate matched the cost): ${shown.join(', ')}${more}.` : ''
-  return `Estimates tuned after each rated turn: last updated ${on}; ${plural(runs, 'run')} measured.${factors}`
+  const count = runs > 0 ? `${plural(runs, 'run')} measured` : 'no runs measured yet'
+  return `Estimates tuned after each rated turn: last updated ${on}; ${count}${from ? `, ${from}` : ''}.${factors}`
 }
 
 /** How good the ratings and estimates were: Haiku's misses, Sonnet's checks, what is paused for them, and the estimate error. */
@@ -1469,7 +1473,7 @@ export function trimRows(trim: TrimSavings | undefined) {
 export function buildReport(
   lines: readonly RunLine[],
   switches: readonly SwitchLine[],
-  opts: { now: number; session: string; subscription: boolean; start?: StartBlock; pause?: number | null; measureFrom?: string; markdown?: boolean; watching?: boolean; lifetime?: Lifetime; details?: boolean; trim?: TrimSavings; changes?: readonly ChangeLine[]; contextWindow?: number; trimInstalled?: boolean; calibration?: { cal: Calibration; at?: string }; lowering?: LoweringState; versions?: Versions; optimize?: OptResult },
+  opts: { now: number; session: string; subscription: boolean; start?: StartBlock; pause?: number | null; measureFrom?: string; markdown?: boolean; watching?: boolean; lifetime?: Lifetime; details?: boolean; trim?: TrimSavings; changes?: readonly ChangeLine[]; contextWindow?: number; trimInstalled?: boolean; calibration?: { cal: Calibration; at?: string; seeded?: { runs: number; live: Calibration } }; lowering?: LoweringState; versions?: Versions; optimize?: OptResult },
 ) {
   const since = (days: number) => (l: { at: string }) => opts.now - Date.parse(l.at) <= days * DAY
   const month = lines.filter(since(30))
@@ -1579,7 +1583,7 @@ export function buildReport(
     // Cache rebuilds by cause (P-35): what writing the conversation again cost, and why. The compact row is expected, not waste.
     const rebuilt = rebuildRows(month, lines.filter(since(7)), sub)
     if (rebuilt) out.push(...section(`CACHE REBUILDS (last 30 days${sub ? ', API prices' : ''})`, grid(rebuilt.rows, [1, 2, 3, 4])), ...rebuilt.notes.flatMap(n => para(n, md ? '' : '  ')))
-    const tuned = opts.calibration ? calibrationLine(opts.calibration.cal, opts.calibration.at) : undefined
+    const tuned = opts.calibration ? calibrationLine(opts.calibration.cal, opts.calibration.at, opts.calibration.seeded) : undefined
     if (tuned) out.push('', ...para(tuned))
     const problem = problems(month, switches.filter(since(30)), sub)
     out.push(...(problem.length ? section('NOT COUNTED AS SAVINGS', grid(problemRows(problem))) : ['', 'NOT COUNTED AS SAVINGS', md ? 'Nothing yet.' : '  Nothing yet.']))

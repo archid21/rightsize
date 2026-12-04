@@ -47,7 +47,7 @@ One, and only one fixed text: `wrap up`, submitted once before a big session's c
 ## Files it writes
 
 - The logs listed below.
-- Its own store in Claude Code's plugin store (your answers, calibration, counters, and the lifetime roll-up of the report: sums of cost and saving for runs older than 30 days, no prompt text), `~/.claude/plugins/store/rightsize_*.json`.
+- Its own store in Claude Code's plugin store (your answers, calibration, the seed from past chats if you ran Learn, counters, and the lifetime roll-up of the report: sums of cost and saving for runs older than 30 days, no prompt text), `~/.claude/plugins/store/rightsize_*.json`.
 - `prices.json` in its own plugin folder, keeping the old file as `prices.json.bak` (the monthly price check).
 - `~/.config/archid21/stars.json`, shared with whatsnext: which of the two plugins are installed, which repos you starred, when you answered the star ask, and which plugin is asking now. No prompt text, no usage.
 
@@ -56,6 +56,8 @@ These are all the places it writes. rightsize writes no file in your project its
 ## What it reads
 
 Your prompt, the session's usage and rate limits, your `model` and `effortLevel` settings, its own `/config` rows, and its environment variables (the `HOME` variable, to place its logs, `CLAUDE_CONFIG_DIR` where Claude Code keeps its folder, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, and the cache and provider variables that say the cache's life and where requests go: `FORCE_PROMPT_CACHING_5M`, `ENABLE_PROMPT_CACHING_1H`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` and `ANTHROPIC_BASE_URL`; a base URL is read only for its host and sent nowhere), to rate and price each turn. From Claude Code's settings it also reads `promptCacheTtl` and `subagentPromptCacheTtl`. With whatsnext installed it also reads Claude Code's list of installed plugins (`installed_plugins.json` in Claude Code's folder) to find whatsnext's folder. With trim installed, `/rightsize report` also reads trim's two savings files, `savings.jsonl` and `savings-totals.json` in `~/.claude/trim` (or the folder `TRIM_HOME` names), read only: it never writes, prunes or creates them. For each tool call in a turn it reads the tool, its arguments and whether it failed, to spot a stuck turn, a blocked step or a failing test run. It reads no credentials (no API key, token, keychain or sign-in file): model calls go through Claude Code with your existing sign-in. From Claude Code's settings it reads `model`, `effortLevel` and its own `pluginConfigs` rows.
+
+After you say **Learn** (the one-time band row, or `/rightsize learn` after its confirm), and only then, it also reads the Claude Code transcripts of the last 30 days: the `.jsonl` files (and their `subagents` folders) under `~/.claude/projects/`, newest first, for at most 300 typed prompts and the usage of the replies after them. Folders of rightsize's own test runs (under `mods-logs`) are skipped. It writes nothing there. The prompts go to the rater, as your live ones do; its store keeps each past prompt's task type, model, level, cost and estimate (no text) as the seed for calibration, and `/rightsize reset` deletes it.
 
 ## Network
 

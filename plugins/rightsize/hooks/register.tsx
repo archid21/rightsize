@@ -156,6 +156,7 @@ import { STORE_KEY as TIPS_KEY, type Tip, type TipsState, nextTip, parseState, t
 import { WELCOMED_KEY, welcomeMarkdown, welcomeText } from './welcome'
 import { rebuildCause, rebuildTokens } from './rebuild'
 import { safeStart } from './spend'
+import { SEED_CAP_USD, SEED_DAYS, SEED_MAX_PROMPTS, SEED_RANGE, type Parsed, type SeedCal, type SeedResult, type SeedTask, buildTasks, joinParsed, learnQuestion, learnedText, parseTranscript, seedCount, seedFrom, withSeed } from './seed'
 import { OPT_CHECK_DAYS, OPT_LEAD, OPT_NONE_TICKED, type OptId, type OptInput, type Suggestion, appliedText, optPeriod, optimize, optimizeRowText, optimizeText, suggestionBody, suggestionHead } from './optimize'
 import { finishCompact, learnedSummary, loggedSummaries, startCompact, stepCompact, type CompactSource, type CompactStop, type CompactTrack } from './compactsave'
 import { COMPACT_GAP_MIN, IDLE_COMPACT_AFTER, PING_PROMPT, clock12, coldBar, idleCompactTimerText, idleCompactDoneText, timerText, coldRowText, ROW_OF, WRAP_UP, addGap, planLength, alwaysText, compactBoundary, compactedText, idleCompactState, breakEvenMs, cacheHeld, clockText, coldPlan, ignoredLately, keepWarmChoices, leadMs, learnedChoice, COLD_MIN, breakEvenPings, netSaving, offerAt, offerCountdown, offerText, pingCost, pingEvery, standingChoice, usualStart, warmEndText, warmPlan, warmReturned, warmingText, IDLE_CAP, IDLE_GAP_MIN, PAYS_MAX, backfillLines, compactGate, paysCheck, paysSend, stretchesOf, PAYS_MIN_STRETCHES, type Stretch } from './warm'
@@ -492,7 +493,15 @@ let mainModel: string | undefined
 let helperPrices: Prices = DEFAULT_PRICES
 /** prices.json as last read or written, re-priced when the cache life changes. */
 let priceFile = ''
+/** What the estimates read: the live calibration with the past-chat seed blended in (seed.ts withSeed); `refreshCal` makes it. */
 let cal: Calibration = {}
+/** Calibration as the live runs taught it, the only part that is saved with CAL_STORE. */
+let liveCal: Calibration = {}
+/** The seed from past chats (P-95), kept in its own store key: never in the run log, so no report total reads it. */
+let seedCal: SeedCal = {}
+const refreshCal = () => {
+  cal = withSeed(liveCal, seedCal)
+}
 /** The learned step exponent (steps.ts), and the runs it has not been saved with yet. */
 let stepState: StepState = NO_STEPS
 let unsavedSteps: FreshRun[] = []
@@ -1212,7 +1221,8 @@ let saving: Promise<void> = Promise.resolve()
 
 /** Learns one run on `key`: `amounts`, when given, are the run's actual and estimated cost, learned in dollars (P-44). */
 function teach(key: string, sample: number, amounts?: { actual: number; estimated: number }) {
-  cal = learn(cal, key, sample, amounts)
+  liveCal = learn(liveCal, key, sample, amounts)
+  refreshCal()
   unsaved.push({ key, sample, ...(amounts ? { amounts } : {}) })
 }
 
@@ -1226,7 +1236,8 @@ async function flipSteps($: EngineInterface, before: StepState, after: StepState
   // ratios stay on the old basis and the moving average brings them over.
   try {
     await $.store.set(CAL_STORE, rebaseCal(parseCalibration(await $.store.get(CAL_STORE)), factor))
-    cal = rebaseCal(cal, factor)
+    liveCal = rebaseCal(liveCal, factor)
+    refreshCal()
   } catch {
     // Left on the old basis.
   }
@@ -1261,7 +1272,8 @@ async function mergeCal($: EngineInterface) {
     await $.store.set(CAL_STORE, stored)
     await $.store.set(CAL_AT_STORE, new Date(await $.clock.now()).toISOString()).catch(() => undefined)
     // Samples learned while this save ran stay pending, on top of the merged copy.
-    cal = unsaved.reduce((c, s) => learn(c, s.key, s.sample, s.amounts), stored)
+    liveCal = unsaved.reduce((c, s) => learn(c, s.key, s.sample, s.amounts), stored)
+    refreshCal()
   } catch {
     unsaved = [...batch, ...unsaved]
   }
@@ -1429,6 +1441,8 @@ type BandWhy =
   | { kind: 'watchTrial' }
   | { kind: 'watchSummary' }
   | { kind: 'optimize' }
+  | { kind: 'learn' }
+  | { kind: 'learned' }
   | { kind: 'stuck'; run: Run; cur: Level; to: Level; sign: Struggle; step: number; /** The third button this question carries (ADR 0094, rule 4): the answer it offers to make permanent. */ offer?: Said }
   | { kind: 'keepWarm'; turn: ColdTurn; id: string; /** The Always do this button this question carries. */ offer?: Said }
   | { kind: 'limitCompact' }
@@ -1519,6 +1533,10 @@ async function bandAnswered($: EngineInterface, why: BandWhy, v: unknown) {
       return
     case 'optimize':
       return answerOptimizeRow($, v)
+    case 'learn':
+      return answerLearnRow($, v)
+    case 'learned':
+      return
     case 'stuck': {
       const { run, cur, to, sign, step, offer } = why
       // The rule part of the answer (the third button) stands, whether or not the turn still runs. A raise applies only while that turn runs, from its next request.
@@ -1564,6 +1582,10 @@ async function bandUnanswered($: EngineInterface, why: BandWhy) {
       return
     case 'optimize':
       return logUnanswered($, OPT_HEADER, 'nothing changes')
+    case 'learn':
+      return logUnanswered($, LEARN_HEADER, 'nothing is read or rated')
+    case 'learned':
+      return
     case 'stuck':
       return logUnanswered($, 'Stuck', `kept ${why.cur}`)
     case 'helper':
@@ -6269,8 +6291,8 @@ async function summary($: EngineInterface) {
   const c = await choices($)
   const session = await sessionEffort($)
   // One run teaches its type:route key and, for a hand-off, finer keys too: count the first only.
-  const runs = Object.entries(cal).filter(([k]) => k !== SWITCH_KEY && k.split(':').length === 2).reduce((n, [, e]) => n + e.n, 0)
-  const sw = cal[SWITCH_KEY]
+  const runs = Object.entries(liveCal).filter(([k]) => k !== SWITCH_KEY && k.split(':').length === 2).reduce((n, [, e]) => n + e.n, 0)
+  const sw = liveCal[SWITCH_KEY]
   const sees = detectedBilling === 'subscription' ? 'a subscription' : 'API billing'
   // Only the settings you set in /config or answered: the rest are defaults, and /config shows them.
   const changed: string[] = []
@@ -6385,6 +6407,7 @@ const COMMANDS: readonly (readonly [string, string])[] = [
   ['report', 'what it saved, and what to change'],
   ['report details', 'how it decided, what went wrong, and time'],
   ['optimize', 'suggest setting changes from your last 30 days, and apply the ones you pick'],
+  ['learn', `start estimates from your last ${SEED_DAYS} days of chats (about ${SEED_RANGE} at API prices; asks first)`],
   ['retry', 're-run the last auto-lowered prompt at the original effort'],
   ['clear', 'drop the session switch'],
   ['resume', 'start changing the model and effort again, after you stepped up and rightsize paused'],
@@ -6521,6 +6544,249 @@ async function answerOptimizeRow($: EngineInterface, v: unknown) {
   const text = await runOptimize($)
   // A surface with no pane to place: the list goes to a toast instead.
   if (!text.includes('in the pane')) $.ui.toast(text)
+}
+
+// ---- Learn from past chats (P-95, ADR 0109) -------------------------------------------------------------------------
+
+// One band row offers it once, at the end of the first main turn after the release: "Learn from your last 30 days of chats? About
+// $2–6 at API prices." with Learn and Not now. Not now, no answer, and Learn all end the offer for good (the store's `learnOffered`);
+// `/rightsize learn` runs it any time, after a confirm that states the cost. It reads the last 30 days of Claude Code transcripts
+// (at most 300 typed prompts, the most recent first), rates each with the live rater (Sonnet at low effort, askRater) in the
+// background, three calls at a time, and stops at SEED_CAP_USD counted from the rating calls' real usage. A past prompt's real cost
+// is its replies' usage priced as the rest of rightsize prices it (seed.ts). The results go to the plugin's store, not the run log, so
+// no report total, saving or task cost reads them; only calibration does (seed.ts withSeed: half weight, ignored for a task type and
+// model once it has 10 live runs). The rating calls are logged as overhead lines, so the report counts them as rightsize's cost.
+// Prompt text goes only to the rater; nothing of it is stored.
+
+const LEARN_HEADER = 'Learn'
+const LEARN_OFFERED = 'learnOffered'
+/** The run in progress: each prompt's result as it comes in and what was spent, so an interrupted run does not pay twice. */
+const LEARN_STATE = 'learnState'
+const LEARN_SEED = 'learnSeed'
+/** The time a session last worked on a run: a second session does not start one while this is fresh. */
+const LEARN_LOCK = 'learnLock'
+const LEARN_LOCK_MS = 2 * 60_000
+const LEARN_WORKERS = 3
+const LEARN_RATING_MS = 30_000
+/** A transcript file bigger than this is not read. */
+const LEARN_FILE_MAX = 200_000_000
+
+/** One rated past prompt as it is stored: type, model, level, real cost, estimate. No prompt text. */
+type Rated = { t: TaskType; m: Tier; l: Level; a: number; e: number }
+/** `rated`: by the prompt's message uuid; 0 is a prompt whose rating failed (not tried again in this run). */
+type LearnState = { startedAt: number; spent: number; rated: Record<string, Rated | 0>; done?: true; capped?: true }
+
+const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function parseLearnState(v: unknown): LearnState | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, unknown>
+  if (!isFiniteNum(o.startedAt) || !isFiniteNum(o.spent) || !o.rated || typeof o.rated !== 'object') return undefined
+  const rated: Record<string, Rated | 0> = {}
+  for (const [id, r] of Object.entries(o.rated as Record<string, unknown>)) {
+    if (r === 0) rated[id] = 0
+    else if (r && typeof r === 'object') {
+      const x = r as Record<string, unknown>
+      if (isTaskType(x.t) && typeof x.m === 'string' && TIERS.includes(x.m as Tier) && isLevel(x.l) && isFiniteNum(x.a) && isFiniteNum(x.e)) rated[id] = { t: x.t, m: x.m as Tier, l: x.l, a: x.a, e: x.e }
+    }
+  }
+  return { startedAt: o.startedAt, spent: o.spent, rated, ...(o.done === true ? { done: true as const } : {}), ...(o.capped === true ? { capped: true as const } : {}) }
+}
+
+/** The stored seed: how many past prompts, when, and the calibration keys. */
+function parseSeedStore(v: unknown): { n: number; at: string; keys: SeedCal } | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as { n?: unknown; at?: unknown; keys?: unknown }
+  if (!o.keys || typeof o.keys !== 'object') return undefined
+  const keys: SeedCal = {}
+  for (const [k, e] of Object.entries(o.keys as Record<string, unknown>)) {
+    const x = (e ?? {}) as { n?: unknown; act?: unknown; est?: unknown }
+    if (isFiniteNum(x.n) && x.n > 0 && isFiniteNum(x.act) && x.act >= 0 && isFiniteNum(x.est) && x.est > 0) keys[k] = { n: x.n, act: x.act, est: x.est }
+  }
+  return Object.keys(keys).length ? { n: isFiniteNum(o.n) ? o.n : seedCount(keys), at: typeof o.at === 'string' ? o.at : '', keys } : undefined
+}
+
+/** A run is going in this session. `learnGen` changes when a reset or a newer run ends it: the old one then writes nothing more. */
+let learning = false
+let learnGen = 0
+
+/** What the offer and the confirm say it costs: dollars on the API; on a subscription a share of the 5-hour window, or API-equivalent dollars until runs show the rate. */
+async function learnCostText($: EngineInterface) {
+  if (billing !== 'subscription') return `${SEED_RANGE} at API prices`
+  const rates = await windowPerDollar($)
+  if (!rates) return `${SEED_RANGE} API-equivalent`
+  const lo = shareOf(2, rates)
+  const hi = shareOf(SEED_CAP_USD, rates)
+  return `${bandShareText({ lo: lo.lo, hi: hi.hi })} of a 5-hour window`
+}
+
+/** At a main turn's end: the offer, once. Marked when it shows; with Band set to Never, or a question already waiting, it waits for a later turn. Never throws. */
+async function learnOffer($: EngineInterface) {
+  try {
+    if (off || learning || mainBusy || pending.length > 0 || bandAsks.length > 0) return
+    if ((await $.store.get(LEARN_OFFERED).catch(() => undefined)) === true) return
+    if (!(await bandCanAsk($))) return
+    // Someone already ran it by hand: nothing to offer.
+    if (parseLearnState(await $.store.get(LEARN_STATE).catch(() => undefined)) || parseSeedStore(await $.store.get(LEARN_SEED).catch(() => undefined))) {
+      await $.store.set(LEARN_OFFERED, true).catch(() => undefined)
+      return
+    }
+    await $.store.set(LEARN_OFFERED, true).catch(() => undefined)
+    const text = learnQuestion(await learnCostText($))
+    await log($, `learn from past chats: offered (${text})`)
+    await askBand($, { header: LEARN_HEADER, question: text, options: [['Learn', 'learn'], ['Not now', 'later']] }, 'prompt', true, { kind: 'learn' })
+  } catch (err) {
+    await log($, `learn offer failed: ${err instanceof Error ? err.message : String(err)}`).catch(() => undefined)
+  }
+}
+
+/** Learn starts the run; Not now, and no answer, change nothing and are not asked again. */
+async function answerLearnRow($: EngineInterface, v: unknown) {
+  if (v !== 'learn') return log($, `learn from past chats: ${v === 'later' ? 'not now' : 'dismissed'}; nothing is read or rated, and it is not offered again`)
+  await log($, 'learn from past chats: Learn pressed on the row')
+  if ((await startLearn($)) === 'busy') $.ui.toast('rightsize is already learning from past chats; a row says when it is done.')
+}
+
+/** /rightsize learn: states the cost, asks to confirm, then runs in the background. */
+async function runLearn($: EngineInterface): Promise<string> {
+  const busy = 'rightsize is already learning from past chats; a row says when it is done.'
+  if (learning) return busy
+  const again = parseSeedStore(await $.store.get(LEARN_SEED).catch(() => undefined)) ? ' It replaces what an earlier run learned.' : ''
+  const q: Question<boolean> = {
+    header: LEARN_HEADER,
+    question: `${learnQuestion(await learnCostText($))} It reads your Claude Code transcripts on this machine and sends each prompt to Sonnet to rate; it stops at ${money(SEED_CAP_USD)}.${again}`,
+    options: [['Learn', true], ['Not now', false]],
+  }
+  if ((await pick($, q)) !== true) return 'Nothing was learned.'
+  if ((await startLearn($)) === 'busy') return busy
+  return `Learning from your last ${SEED_DAYS} days of chats in the background. It never holds a prompt, and a row says when it is done.`
+}
+
+/** Starts a run unless one is going (here, or in another session that worked on it in the last 2 minutes). */
+async function startLearn($: EngineInterface): Promise<'started' | 'busy'> {
+  if (learning) return 'busy'
+  const now = await $.clock.now()
+  const lock = await $.store.get(LEARN_LOCK).catch(() => undefined)
+  if (isFiniteNum(lock) && now - lock < LEARN_LOCK_MS) return 'busy'
+  learning = true
+  const gen = ++learnGen
+  await $.store.set(LEARN_LOCK, now).catch(() => undefined)
+  void learnRun($, gen)
+    .catch(err => log($, `learn from past chats failed: ${err instanceof Error ? err.message : String(err)}`))
+    .finally(async () => {
+      if (gen !== learnGen) return
+      learning = false
+      await $.store.set(LEARN_LOCK, null).catch(() => undefined)
+    })
+  return 'started'
+}
+
+/** At a start: a run that was interrupted (Claude Code exited before it ended) goes on. Its rated prompts are kept, so none is paid for twice, and its spend still counts toward the cap. */
+async function resumeLearn($: EngineInterface) {
+  try {
+    const state = parseLearnState(await $.store.get(LEARN_STATE).catch(() => undefined))
+    if (!state || state.done) return
+    if ((await startLearn($)) === 'started') await log($, `learn from past chats: resuming an interrupted run (${Object.keys(state.rated).length} prompts rated, ${money(state.spent)} spent so far)`)
+  } catch {
+    // Tried again at the next start.
+  }
+}
+
+/** Reads the files under ~/.claude/projects, newest first, and returns the sessions they make: a transcript joined with its subagents'. Stops once the 300 most recent prompts are certainly in. */
+async function learnSessions($: EngineInterface, now: number): Promise<Parsed[]> {
+  const root = `${home}/.claude/projects`
+  const cutoff = now - SEED_DAYS * DAY_MS
+  const files: { dir: string; session: string; mtime: number }[] = []
+  for (const d of await $.fs.list(root).catch(() => [])) {
+    // Folders of rightsize's own test runs (their cwd is under mods-logs) are not read.
+    if (d.kind !== 'dir' || d.name.includes('mods-logs')) continue
+    for (const f of await $.fs.list(`${root}/${d.name}`).catch(() => [])) {
+      if (f.kind === 'file' && f.name.endsWith('.jsonl') && f.mtimeMs >= cutoff && f.size <= LEARN_FILE_MAX) files.push({ dir: `${root}/${d.name}`, session: f.name.slice(0, -'.jsonl'.length), mtime: f.mtimeMs })
+    }
+  }
+  files.sort((a, b) => b.mtime - a.mtime)
+  const sessions: Parsed[] = []
+  const times: number[] = []
+  for (const f of files) {
+    // A file written before the 300th newest prompt has no newer prompt in it.
+    if (times.length >= SEED_MAX_PROMPTS && f.mtime < (times.sort((a, b) => b - a)[SEED_MAX_PROMPTS - 1] ?? 0)) break
+    const parts: Parsed[] = []
+    parts.push(parseTranscript(await readText($, `${f.dir}/${f.session}.jsonl`).catch(() => '')))
+    for (const s of await $.fs.list(`${f.dir}/${f.session}/subagents`).catch(() => [])) {
+      if (s.kind === 'file' && s.name.endsWith('.jsonl') && s.mtimeMs >= cutoff && s.size <= LEARN_FILE_MAX) parts.push(parseTranscript(await readText($, `${f.dir}/${f.session}/subagents/${s.name}`).catch(() => '')))
+    }
+    const joined = joinParsed(parts)
+    sessions.push(joined)
+    if (!joined.ownRun) for (const p of joined.prompts) if (p.at >= cutoff) times.push(p.at)
+  }
+  return sessions
+}
+
+/** The estimate of a past prompt, as a live main-chat prompt on its model and level would have been estimated: before calibration. */
+const learnEstimate = (r: Rating, t: SeedTask) => rawMainCost(r, { tier: t.tier, level: t.level, context: t.context, prices: forModel(rawPrices, t.model), cal: {}, stepExp: 0 }, t.level)
+
+/** One run: scan, rate what has no result yet (three at a time, up to the cap), seed calibration, say so. Never holds anything up. */
+async function learnRun($: EngineInterface, gen: number) {
+  const now = await $.clock.now()
+  const stored = parseLearnState(await $.store.get(LEARN_STATE).catch(() => undefined))
+  // An unfinished run is taken up where it stopped; a finished one is replaced by this one when it ends.
+  const state: LearnState = stored && !stored.done ? stored : { startedAt: now, spent: 0, rated: {} }
+  await $.store.set(LEARN_STATE, state).catch(() => undefined)
+  const { tasks } = buildTasks(await learnSessions($, now), { now, prices: rawPrices })
+  const todo = tasks.filter(t => state.rated[t.id] === undefined)
+  await log($, `learn from past chats: ${tasks.length} prompts to learn from, ${todo.length} still to rate`)
+  let next = 0
+  let worst = 0
+  let seen = false
+  const running = new Set<Promise<void>>()
+  const work = async (t: SeedTask) => {
+    const got = await askRater($, 'sonnet', t.tier, t.level, ratingPrompt(t.text, t.lastReply, null), LEARN_RATING_MS).catch((): Awaited<ReturnType<typeof askRater>> => ({ overhead: 0, failed: 'rating call threw', retry: false }))
+    state.spent += got.overhead
+    worst = Math.max(worst, got.overhead)
+    seen = true
+    // The call cost what it cost, whatever came of it: it is rightsize's own cost in the report.
+    if (got.overhead > 0) await append($, 'runs.jsonl', JSON.stringify({ at: new Date().toISOString(), kind: 'overhead', session: sessionId, overhead: round(got.overhead), seeded: true }), RUNS_LOG_MAX).catch(() => undefined)
+    if (gen !== learnGen) return
+    state.rated[t.id] = got.rating ? { t: got.rating.type, m: t.tier, l: t.level, a: round(t.actual), e: round(learnEstimate(got.rating, t)) } : 0
+    await $.store.set(LEARN_STATE, state).catch(() => undefined)
+    await $.store.set(LEARN_LOCK, await $.clock.now()).catch(() => undefined)
+  }
+  for (;;) {
+    if (gen !== learnGen) return
+    // The first call goes alone: the cap is kept by what a call is seen to cost, so none starts that could take the total over it.
+    while (next < todo.length && running.size < LEARN_WORKERS && state.spent < SEED_CAP_USD && (running.size === 0 || (seen && state.spent + (running.size + 1) * worst <= SEED_CAP_USD))) {
+      const p: Promise<void> = work(todo[next++] as SeedTask).finally(() => running.delete(p))
+      running.add(p)
+    }
+    if (running.size === 0) break
+    await Promise.race(running)
+  }
+  if (gen !== learnGen) return
+  const capped = next < todo.length
+  const results: SeedResult[] = tasks.flatMap(t => {
+    const r = state.rated[t.id]
+    return r ? [{ type: r.t, tier: r.m, level: r.l, actual: r.a, estimated: r.e }] : []
+  })
+  const seed = seedFrom(results)
+  const n = seedCount(seed)
+  state.done = true
+  if (capped) state.capped = true
+  let text: string
+  if (n > 0) {
+    await $.store.set(LEARN_SEED, { n, at: new Date(now).toISOString(), keys: seed }).catch(() => undefined)
+    await $.store.set(CAL_AT_STORE, new Date(now).toISOString()).catch(() => undefined)
+    await $.store.set(LEARN_STATE, state).catch(() => undefined)
+    seedCal = seed
+    refreshCal()
+    text = learnedText(n, capped)
+  } else {
+    // Nothing to seed: an earlier seed stays, and the run's own state goes.
+    await $.store.set(LEARN_STATE, null).catch(() => undefined)
+    text = tasks.length ? 'Could not rate any past prompt; nothing was learned.' : learnedText(0, false)
+  }
+  await log($, `learn from past chats: done; ${n} prompts seeded, ${money(state.spent)} spent${capped ? ', stopped at the cost limit' : ''}`)
+  if ((await bandCanAsk($)) && !onBand(LEARN_HEADER)) await askBand($, { header: LEARN_HEADER, question: text, options: [['OK', 'ok']] }, 'prompt', true, { kind: 'learned' })
+  else $.ui.toast(text)
 }
 
 async function toggleOpt($: EngineInterface, id: OptId) {
@@ -6671,11 +6937,16 @@ async function resetSettings($: EngineInterface, keys: readonly SettingKey[], al
 // and the run log before now teaches rightsize nothing. The log itself, and the report's history, stay.
 async function resetMeasurement($: EngineInterface) {
   await saving.catch(() => undefined)
+  liveCal = {}
+  seedCal = {}
   cal = {}
   unsaved = []
+  // A Learn that is running stops and writes nothing more; the seed and its rated prompts go with the rest.
+  learnGen++
+  learning = false
   stepState = NO_STEPS
   unsavedSteps = []
-  for (const key of [CAL_STORE, CAL_AT_STORE, STEP_STORE, 'ties', SPOT_STORE, 'startCheckedAt', 'startSnooze', PAUSES_STORE]) await $.store.set(key, null).catch(() => undefined)
+  for (const key of [CAL_STORE, CAL_AT_STORE, LEARN_SEED, LEARN_STATE, LEARN_LOCK, STEP_STORE, 'ties', SPOT_STORE, 'startCheckedAt', 'startSnooze', PAUSES_STORE]) await $.store.set(key, null).catch(() => undefined)
   pauses = {}
   measureFrom = await $.clock.now()
   await $.store.set('measureFrom', new Date(measureFrom).toISOString()).catch(() => undefined)
@@ -7822,7 +8093,9 @@ export const register: Register = (on, options) => {
     }
     // A "This session" Concise style an earlier session never put back (it crashed): put back now.
     await restoreOutput($, 'a session started', true)
-    cal = parseCalibration(await $.store.get(CAL_STORE).catch(() => undefined))
+    liveCal = parseCalibration(await $.store.get(CAL_STORE).catch(() => undefined))
+    seedCal = parseSeedStore(await $.store.get(LEARN_SEED).catch(() => undefined))?.keys ?? {}
+    refreshCal()
     stepState = parseStepState(await $.store.get(STEP_STORE).catch(() => undefined))
     // The rules: this session's, then any rule set in /config. A rule lasts a session or, in its /config row, always.
     await moveSavedChoices($)
@@ -7846,6 +8119,7 @@ export const register: Register = (on, options) => {
     profileNoted.clear()
     await checkStart($).catch(() => undefined)
     await dayOneTip($).catch(() => undefined)
+    void resumeLearn($)
     $.clock.every(3000, () => {
       void readSwitches($).then(json => {
         switchedOff = json[NAME] === false
@@ -7882,7 +8156,7 @@ export const register: Register = (on, options) => {
       const start = startBlock(adviseStart(runs, await startContext($), now), billing === 'subscription', money)
       // The row's text is the plain report (the terminal, -p, the SDK). Every other surface draws the Markdown form, chosen
       // per surface when the row draws (its CommandOutput hook): $.session.surfaces() here can miss the desktop app.
-      const opts = { now, session: sessionId, subscription: billing === 'subscription', start, pause: missBlock, watching, details: arg === 'report details', trimInstalled: await trimInstalled($), ...(typeof window === 'number' && window > 0 ? { contextWindow: window } : {}), ...(trim ? { trim } : {}), changes, calibration: { cal, ...(typeof calAt === 'string' ? { at: calAt } : {}) }, lowering: { misses, pause: missBlock, minTasks, counts }, versions, ...(lifetime ? { lifetime } : {}), ...(measureFrom ? { measureFrom: new Date(measureFrom).toISOString() } : {}) }
+      const opts = { now, session: sessionId, subscription: billing === 'subscription', start, pause: missBlock, watching, details: arg === 'report details', trimInstalled: await trimInstalled($), ...(typeof window === 'number' && window > 0 ? { contextWindow: window } : {}), ...(trim ? { trim } : {}), changes, calibration: { cal, ...(typeof calAt === 'string' ? { at: calAt } : {}), seeded: { runs: seedCount(seedCal), live: liveCal } }, lowering: { misses, pause: missBlock, minTasks, counts }, versions, ...(lifetime ? { lifetime } : {}), ...(measureFrom ? { measureFrom: new Date(measureFrom).toISOString() } : {}) }
       // The suggestions /rightsize optimize would show (P-92): the same function, nothing applied.
       const shown = await optimizeResult($, runs, now).catch(() => undefined)
       const text = buildReport(runs, switches, { ...opts, ...(shown ? { optimize: shown } : {}) })
@@ -7901,6 +8175,7 @@ export const register: Register = (on, options) => {
     if (arg === 'tips') return { text: await showTipsAgain($) }
     if (arg === 'status') return { text: await summary($) }
     if (arg === 'optimize') return { text: await runOptimize($) }
+    if (arg === 'learn') return { text: await runLearn($) }
     if (arg === '') return { text: await openSettings($) }
     if (arg !== 'settings') return { text: `Unknown command "${arg}".\n\n${helpText()}` }
     const s = await situation($)
@@ -8893,6 +9168,7 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && !e.isAborted) await hintCheck($)
     if (e.agentId === undefined && !e.isAborted) await lifeCheck($)
     if (e.agentId === undefined && !e.isAborted) await optimizeCheck($)
+    if (e.agentId === undefined && !e.isAborted) await learnOffer($)
     // whatsnext's wrap-up before a compaction ended: the compaction follows (after coldCheck, which cancels timers), from a timer (the hook does not wait for it). An interrupted wrap-up stops it.
     if (e.agentId === undefined && wrapThenCompact) {
       const w = wrapThenCompact

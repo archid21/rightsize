@@ -20,6 +20,7 @@ If whatsnext is installed, rightsize runs its script on your machine, found in C
 - Your answers to keep-warm offers (`cold` lines) and what keep warm saved on your returns (`warmSaved` lines). The `warmSaved` lines count toward the report's saving, as an estimate of what coming back cold would have cost; the `cold` lines carry no cost and are no part of any figure.
 - The report's lifetime roll-up: sums of cost and saving for runs older than 30 days, in rightsize's store. No prompt text, no session or task ids. It stays in `~/.claude/plugins/store/`, outside any repository, so no git command picks it up.
 - Your 👍 and 👎 (below).
+- **Learn from past chats (0.17).** Only after you say **Learn** (on the one-time band row, or `/rightsize learn` and its confirm), rightsize reads the last 30 days of your Claude Code transcripts in `~/.claude/projects/` (at most 300 typed prompts, and the usage lines of the replies and subagents that followed them). Each prompt goes to the rater, the same Sonnet call through Claude Code that rates your live prompts (see "What the rating sees"), and nowhere else. Nothing of the transcripts is stored beyond what a live run line stores: the store keeps, per past prompt, its message ID, task type, model, level, cost and estimate, and no prompt text. Say Not now and rightsize never opens a transcript. `/rightsize reset` (Cost measurement or Both) deletes what it kept.
 
 ## What the rating sees
 

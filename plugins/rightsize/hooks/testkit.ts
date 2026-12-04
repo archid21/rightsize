@@ -130,7 +130,7 @@ export function engine(reg: LooseOn & LooseStep & Parameters<TestBody>[1], start
      * (a time far ahead: the last hint was under 30 days ago) and initHinted (P-42): the history stretches are not made and the two hints about whatsnext stay out
      * of the way; register.wrapup.test.ts clears them. No hide flag here: a flag an older release kept moves to its /config row at the start (the Tips row).
      */
-    store: { startDayOne: true, welcomed: true, backfilled: true, installHintAt: 9e15, initHinted: ['/repo'], tips: { tipsOff: false, seen: TIPS.map(t => t.id) }, ...(start.store ?? {}) } as Record<string, unknown>,
+    store: { startDayOne: true, welcomed: true, backfilled: true, learnOffered: true, installHintAt: 9e15, initHinted: ['/repo'], tips: { tipsOff: false, seen: TIPS.map(t => t.id) }, ...(start.store ?? {}) } as Record<string, unknown>,
     ratings: 0,
     now: 1_800_000_000_000,
     page: '',

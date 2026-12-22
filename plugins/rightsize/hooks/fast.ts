@@ -13,11 +13,12 @@ const isOn = (v: string | undefined) => v === '1' || v === 'true'
 
 /**
  * The first guess from Claude Code's settings and environment: the `fastMode` setting is true, per-session opt-in is not set,
- * CLAUDE_CODE_DISABLE_FAST_MODE is not set, and the main chat's model has fast prices. Off a first-party API, the setting does
+ * CLAUDE_CODE_DISABLE_FAST_MODE is not set, the main chat's model has fast prices, and the Anthropic API runs it fast (`onApi`: not
+ * Opus 5.6, which runs at standard speed there while /fast shows ON). Off a first-party API, the setting does
  * not turn fast mode on (on Google Cloud it has no effect), so the guess is off there; the cost check still sees it.
  */
-export function fastGuess(o: { setting: unknown; perSession: unknown; disabled: string | undefined; supported: boolean; firstParty: boolean }): boolean {
-  return o.supported && o.firstParty && o.setting === true && o.perSession !== true && !isOn(o.disabled)
+export function fastGuess(o: { setting: unknown; perSession: unknown; disabled: string | undefined; supported: boolean; onApi: boolean; firstParty: boolean }): boolean {
+  return o.supported && o.onApi && o.firstParty && o.setting === true && o.perSession !== true && !isOn(o.disabled)
 }
 
 /** A request this cheap at standard prices says nothing: the ledger's rounding could be most of it. */

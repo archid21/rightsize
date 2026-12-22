@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { MISS_BLOCK } from './cost'
-import { MISS_MIN, PRIOR_N, RESEARCH_PRIORS, checkTotals, confidence, missCounts, missMap, missRate, missRates, missTotals, outcomes, ownTasks, pauseRates, routeOutcomes } from './misses'
+import { MISS_MIN, PRIOR_N, RESEARCH_PRIORS, checkTotals, confidence, missCounts, missMap, missRate, missRates, missTotals, outcomes, ownTasks, pauseRates, routeOutcomes, researchVersion } from './misses'
 import type { RunLine } from './report'
 
 const at = new Date(Date.parse('2026-10-23T18:00:00.000Z')).toISOString()
@@ -240,4 +240,13 @@ test('a newer version has no research prior: no prior rate and no pseudo-tasks; 
   expect(missCounts([], newer)['review:sonnet'], 'another family keeps its prior').toBe(PRIOR_N)
   expect(missCounts([], { haiku: 'claude-haiku-5-5' })['review:haiku']).toBe(PRIOR_N)
   expect(confidence('review', 'haiku', {}, {}, newer).detail).toBe('none of your tasks yet')
+})
+
+test('the research priors and lines with no model stay with 5.5, the versions the research ran on, whatever the newest is', () => {
+  expect(researchVersion('opus')).toBe('claude-opus-5-5')
+  expect(researchVersion('sonnet')).toBe('claude-sonnet-5-5')
+  expect(missMap({}, { sonnet: 'claude-sonnet-5-6' })['review:sonnet'], 'not measured on 5.6').toBeUndefined()
+  expect(missMap({}, { sonnet: 'claude-sonnet-5-5' })['review:sonnet']).toBe(0.3)
+  expect(missMap({}, {})['review:sonnet'], 'a family not seen yet stands on the record it has').toBe(0.3)
+  expect(missRates([lowered({ steppedUp: true })], { opus: 'claude-opus-5-6' }), 'an unlabelled line is not a 5.6 result').toEqual({})
 })

@@ -16,13 +16,14 @@ const runLines = (h: ReturnType<typeof engine>) =>
     .filter(l => (l.kind ?? 'run') === 'run')
 
 test('the settings guess: on only with the setting, a model with fast prices, a first-party API, and nothing turning it off', () => {
-  const base = { setting: true, perSession: undefined, disabled: undefined, supported: true, firstParty: true }
+  const base = { setting: true, perSession: undefined, disabled: undefined, supported: true, onApi: true, firstParty: true }
   expect(fastGuess(base)).toBe(true)
   expect(fastGuess({ ...base, setting: false })).toBe(false)
   expect(fastGuess({ ...base, setting: undefined }), 'never set').toBe(false)
   expect(fastGuess({ ...base, perSession: true }), 'per-session opt-in starts each session off').toBe(false)
   expect(fastGuess({ ...base, disabled: '1' }), 'CLAUDE_CODE_DISABLE_FAST_MODE').toBe(false)
   expect(fastGuess({ ...base, supported: false }), 'Sonnet, Haiku').toBe(false)
+  expect(fastGuess({ ...base, onApi: false }), 'Opus 5.6: Claude Code shows fast mode ON and runs it at standard speed').toBe(false)
   expect(fastGuess({ ...base, firstParty: false }), 'the setting does nothing on a cloud provider').toBe(false)
 })
 
@@ -83,6 +84,26 @@ test('with fastMode on, Opus 5.5\'s main-chat requests are priced at fast rates,
   const line = runLines(h).at(-1)
   expect(line?.fast, 'the fast part of the main chat').toBeGreaterThan(0.02)
   expect(line?.fast).toBeLessThan(0.04)
+})
+
+test('fastMode on Opus 5.6 prices at standard rates: the Anthropic API does not run it fast', { timeoutMs: 30000 }, async ($, on) => {
+  const h = engine(on, { model: 'claude-opus-5-6', effort: 'medium' })
+  h.settings.fastMode = true
+  h.ledger = undefined
+  const d = drive($, h)
+  await d.start('terminal')
+  await turn(h, d, 't1')
+  expect(runLines(h).at(-1)?.fast).toBeUndefined()
+})
+
+test('two requests that cost the fast price still turn it on for Opus 5.6: what was paid stands over the guess', { timeoutMs: 30000 }, async ($, on) => {
+  const h = engine(on, { model: 'claude-opus-5-6', effort: 'medium' })
+  h.stepCost = FAST_COST
+  const d = drive($, h)
+  await d.start('terminal')
+  await turn(h, d, 't1')
+  await turn(h, d, 't2')
+  expect(logOf(h)).toContain('fast mode on: a request cost')
 })
 
 test('fastMode on a model with no fast mode (Sonnet) prices at standard rates', { timeoutMs: 30000 }, async ($, on) => {

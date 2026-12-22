@@ -182,7 +182,7 @@ Every setting, with its options and default: [docs/SETTINGS.md](docs/SETTINGS.md
 
 - The rating is a model's estimate. It can be wrong on a single prompt; miss tracking corrects it over time.
 - Hand-offs take longer than staying, because the helper adds a brief and a check. The band says so.
-- Older model versions (such as Opus 4.8) are priced by their own row in `prices.json`, and an effort change there rewrites the whole conversation. A version with no row pauses rightsize; `/rightsize prices` fetches the current list.
+- Older model versions (such as Opus 4.8) are priced by their own row in `prices.json`. Before version 5.5 (5.1 for Fable), an effort change rewrites the whole conversation. A version with no row pauses rightsize; `/rightsize prices` fetches the current list.
 - rightsize compacts only the open session, and only when you press a button or set a row to compact.
 - The effort picker in the app does not move; the status line shows the level in use.
 

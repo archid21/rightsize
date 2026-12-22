@@ -10,7 +10,7 @@ import type {
   RightsizeTier as Tier,
 } from '../types'
 import {
-  DEFAULT_LEVEL,
+  defaultLevel,
   DEFAULT_PRICES,
   DEFAULT_RULES,
   NORMAL_PACE,
@@ -70,6 +70,9 @@ import {
   subagentKeys,
   tierOf,
   olderModel,
+  effortRebuilds,
+  fastOnApi,
+  versionBefore,
   forModel,
   unpricedOlder,
   NEWEST,
@@ -99,7 +102,7 @@ import { type FastState, fastGuess, nextFast, speedFromCost, speedSwitchCost, sp
 import { type FreshRun, type HandedOff, NO_STEPS, type StepState, actingExp, mergeSteps, medians, parseStepState, STEP_PROVE, typicalShrink } from './steps'
 import { type LearningNote, learningNote } from './learning'
 import { applyPrices, diffPrices, familiesFound, isDue, parsePricingPage } from './prices'
-import { confidence, currentVersion, missCounts, missMap, ownTasks, pauseRates, routeOutcomes, unsureKey, unsureOutcomes, unsurePaused, type Rates, type UnsureOutcome, type Versions } from './misses'
+import { RESEARCHED, confidence, currentVersion, missCounts, missMap, ownTasks, pauseRates, routeOutcomes, unsureKey, unsureOutcomes, unsurePaused, versionOfModel, type Rates, type UnsureOutcome, type Versions } from './misses'
 import { type Pauses, capPauses, judge, livePauses, pauseLength, pausedNow, pausesOf, retryRoute, tick } from './lowerpause'
 import { START_CHECK_DAYS, START_MIN_PROMPTS, START_SNOOZE_DAYS, adviseStart, startBlock, startKey, startTip } from './start'
 import {
@@ -339,6 +342,8 @@ type Run = {
   subAgents: string[]
   /** The effort the hand-off's subagent really ran at, as sent. */
   subLevel?: Level
+  /** The version key of the model the hand-off's helper really ran on, from its requests. */
+  helperModel?: string
   /** Claude's own subagents moved to a cheaper model this turn. */
   resized: Resized[]
   /** The hand-off was a close call that the task-type guide broke. */
@@ -964,7 +969,8 @@ async function pruneSessions($: EngineInterface) {
 }
 
 // Model versions (P-77): misses, pauses and probation are kept per version, so a new version starts clean. The version each family
-// is on is the one the main chat last ran (its model ID); a family not seen yet is on today's (misses.ts todayVersion).
+// is on is the one its last request ran on: the main chat's, a switched turn's, or a helper's of another family. A family not seen
+// yet stands on the research's (misses.ts researchVersion).
 const VERSIONS_STORE = 'seenVersions'
 /** The version each family is on now, by version key. */
 let versions: Versions = {}
@@ -985,7 +991,7 @@ async function loadVersions($: EngineInterface) {
   versions = (await readVersions($)).current
 }
 
-/** The main chat's model ID is read: its version becomes its family's. A version newer than the ones the research and the log know says so once (P-77). */
+/** A model ID is read: its version becomes its family's. A version newer than the one the research ran on says so once (P-77). */
 async function noteVersion($: EngineInterface, model: string | undefined) {
   const mv = modelVersion(model)
   if (!mv) return
@@ -994,7 +1000,7 @@ async function noteVersion($: EngineInterface, model: string | undefined) {
   versions = current
   if (currentVersion(current, mv.tier) === key) return
   const next = { current: { ...current, [mv.tier]: key }, noted: [...noted] }
-  const newer = mv.v[0] > NEWEST[mv.tier][0] || (mv.v[0] === NEWEST[mv.tier][0] && mv.v[1] > NEWEST[mv.tier][1])
+  const newer = versionBefore(RESEARCHED[mv.tier], mv.v)
   if (newer && !noted.includes(key)) {
     next.noted.push(key)
     versionNote = `${versionName(mv.tier, mv.v)} is new: past misses from older versions no longer count.`
@@ -1003,6 +1009,16 @@ async function noteVersion($: EngineInterface, model: string | undefined) {
   versions = next.current
   await log($, `model version: ${mv.tier} is on ${key}; misses, pauses and probation count from here`)
   await refreshMisses($)
+}
+
+/**
+ * The model a request really ran on, from its usage (ADR 0113): the alias a helper or a switched turn is sent on (`sonnet`) does not
+ * say its version. A helper on the main chat's own family says nothing about the main chat, so it moves no version.
+ */
+async function seeRequestModel($: EngineInterface, model: string, helper: boolean) {
+  const mv = modelVersion(model)
+  if (!mv || (helper && mv.tier === tierOf(mainModel ?? lastReqModel))) return
+  if (currentVersion(versions, mv.tier) !== versionKey(mv.tier, mv.v)) await noteVersion($, model)
 }
 
 // The routes whose first automatic miss was forgiven, across sessions (misses.ts pauseRates): each is forgiven once, ever.
@@ -1948,7 +1964,8 @@ async function situation($: EngineInterface): Promise<Situation> {
   let level = (await sessionEffortInUse($)) ?? (await seenEffort($))
   if (!level) {
     const set = await $.settings.read({ key: 'effortLevel' }).catch(() => undefined)
-    level = isLevel(set) ? set : DEFAULT_LEVEL[tier]
+    const named = [live, seen].find((m): m is string => typeof m === 'string' && tierOf(m) !== undefined)
+    level = isLevel(set) ? set : defaultLevel(tier, named)
   }
   const kept = (await $.state.get({ plugin: 'rightsize', key: 'context' }).catch(() => undefined))?.value
   // Nothing kept yet (the first prompt, or a resumed session): the live window's fill, as the engine reports it.
@@ -1957,7 +1974,7 @@ async function situation($: EngineInterface): Promise<Situation> {
   const reported = have ? undefined : usage?.context?.tokens
   const reportedWindow = typeof usage?.context?.window === 'number' && usage.context.window > 0 ? usage.context.window : undefined
   const context = have ? kept : typeof reported === 'number' && reported > 0 ? reported : DEFAULT_CONTEXT
-  return { tier, level, context, ...(reportedWindow !== undefined ? { reportedWindow } : {}), prices, helperPrices, cal, rules: DEFAULT_RULES, misses, paused: pausedNow(capPauses(pauses, pausePrompts), missTable, missBlock, versions), missBlock, minTasks, counts, ceiling, reviewCeiling, without, stepExp: actingExp(stepState), ...(olderModel(mainModel) ? { older: true } : {}) }
+  return { tier, level, context, ...(reportedWindow !== undefined ? { reportedWindow } : {}), prices, helperPrices, cal, rules: DEFAULT_RULES, misses, paused: pausedNow(capPauses(pauses, pausePrompts), missTable, missBlock, versions), missBlock, minTasks, counts, ceiling, reviewCeiling, without, stepExp: actingExp(stepState), ...(effortRebuilds(mainModel) ? { rebuilds: true } : {}) }
 }
 
 // `unsure` says why the rater may have seen too little: the request was cut, or a task is in progress and its last reply could not be read.
@@ -2944,7 +2961,7 @@ async function finish($: EngineInterface, run: Run, aborted: boolean, durationMs
       route: delegated ? `delegate:${run.delegate?.tier}` : 'main',
       tier: run.tier,
       // The model its route ran on (P-77): a hand-down's helper, a switched turn's model, else the main chat's.
-      model: currentVersion(versions, (delegated ? run.delegate?.tier : undefined) ?? run.switchTo?.tier ?? run.tier),
+      model: (delegated ? run.helperModel : undefined) ?? currentVersion(versions, (delegated ? run.delegate?.tier : undefined) ?? run.switchTo?.tier ?? run.tier),
       level: run.steppedUp ? run.normal : (run.level ?? run.normal),
       // The session's own level and size: what the starting-point check replays from.
       normal: run.normal,
@@ -7056,7 +7073,7 @@ async function checkStart($: EngineInterface) {
 const DAY_ONE_KEY = 'startDayOne'
 
 // On the first session on an Opus start, before the log can say anything (fewer than START_MIN_PROMPTS rated prompts),
-// the band gives the research-backed recommendation once: start on Sonnet 5.5 at medium. The weekly check (checkStart)
+// the band gives the research-backed recommendation once: start on Sonnet at medium. The weekly check (checkStart)
 // confirms or reverses it later from the person's own log. rightsize never switches the model itself.
 async function dayOneTip($: EngineInterface) {
   if (off || startEvery === null || bandMode === 'off') return
@@ -7065,8 +7082,8 @@ async function dayOneTip($: EngineInterface) {
   const s = await situation($)
   if (s.tier !== 'opus') return
   await $.store.set(DAY_ONE_KEY, true).catch(() => undefined)
-  const text = `Starting tip: most work runs as well on Sonnet 5.5 at medium for well under half the usage of ${TIER_NAME[s.tier]}. Reviews still run on Opus, and work Sonnet would struggle with goes to a stronger helper. Switch with /model sonnet.`
-  await log($, 'day-one start tip shown: Sonnet 5.5 at medium')
+  const text = `Starting tip: most work runs as well on Sonnet at medium for well under half the usage of ${TIER_NAME[s.tier]}. Reviews still run on Opus, and work Sonnet would struggle with goes to a stronger helper. Switch with /model sonnet.`
+  await log($, 'day-one start tip shown: Sonnet at medium')
   await setBand($, { text, acted: true, tip: 'sonnet:medium', tipSwitch: '/model sonnet' })
 }
 
@@ -7796,7 +7813,7 @@ async function refreshFast($: EngineInterface, switchedTo?: string) {
   const perSession = await $.settings.read({ key: 'fastModePerSessionOptIn' }).catch(() => undefined)
   const disabled = await $.env.get('CLAUDE_CODE_DISABLE_FAST_MODE').catch(() => undefined)
   const supported = fastSupported(rawPrices, mainModel)
-  const guess = fastGuess({ setting, perSession, disabled: typeof disabled === 'string' ? disabled : undefined, supported, firstParty: (await providerNow($)) === 'anthropic' })
+  const guess = fastGuess({ setting, perSession, disabled: typeof disabled === 'string' ? disabled : undefined, supported, onApi: fastOnApi(mainModel), firstParty: (await providerNow($)) === 'anthropic' })
   const was = fast.on
   const first = fastGuessed === undefined
   if (!supported) fast = { on: false, by: 'setting' }
@@ -7918,7 +7935,7 @@ async function noteEffort($: EngineInterface, now: Level, model: string | undefi
   const live = tierOf(await $.session.model().catch(() => undefined))
   const seen = await seenTier($)
   const stepModel = tierOf(model)
-  const byDefault = seen !== undefined && stepModel !== undefined && stepModel !== seen && now === DEFAULT_LEVEL[stepModel]
+  const byDefault = seen !== undefined && stepModel !== undefined && stepModel !== seen && now === defaultLevel(stepModel, model)
   const raised = prev !== null && levelRank(now) > levelRank(prev) && !byDefault
   const was = manualPause
   if (!raised) {
@@ -8606,6 +8623,8 @@ export const register: Register = (on, options) => {
         if (run) addOutput(run, splitOutput(prices, out.usage.model, out.usage, out.answer, out.toolUses), cost)
         if (sized) sized.spend += cost
         if (watch) watch.spend += cost
+        if (run && ours) run.helperModel = versionOfModel(out.usage.model, ours.tier) ?? run.helperModel
+        await seeRequestModel($, out.usage.model, true)
       }
       return out
     }
@@ -8672,6 +8691,7 @@ export const register: Register = (on, options) => {
     const out = yield* next(send)
     const u = out.usage
     if (u && ledgerBefore !== undefined && otherSpend === othersBefore) await measureSpeed($, u, ledgerBefore)
+    if (u) await seeRequestModel($, u.model, false)
     if (u) {
       // An effort switch may make this request re-write the conversation: measure it.
       // A model rewritten on this step or the last one makes the cache miss the model's, not an effort switch's: not measured.
@@ -8688,8 +8708,8 @@ export const register: Register = (on, options) => {
       await noteRebuild($, u, { compacted: compactedAway !== null, effort: isLevel(send.effort) ? send.effort : undefined, ours: sw !== undefined || (!held && applied !== undefined && applied !== own) })
       if (!sw && !lastSwitched && !compactedAway && applied && lastApplied && applied !== lastApplied && lastContext > 5000) {
         const missed = u.cache_read_input_tokens < lastContext * 0.5
-        // An older model rebuilds the conversation on every switch, by design (ADR 0031): it would teach the current models nothing.
-        if (!olderModel(mainModel)) teach(SWITCH_KEY, missed ? 1 : 0)
+        // A model from before 5.5 rebuilds the conversation on every switch, by design (ADR 0031): it would teach the others nothing.
+        if (!effortRebuilds(mainModel)) teach(SWITCH_KEY, missed ? 1 : 0)
         // One line per measured switch: the evidence for whether the engine keeps the cache.
         await append(
           $,

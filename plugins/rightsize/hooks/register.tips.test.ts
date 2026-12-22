@@ -30,7 +30,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   // ---- The day-one tip: once per install, on an Opus start with too few rated prompts to compare ----
 
-  const DAY_ONE = 'Starting tip: most work runs as well on Sonnet 5.5 at medium for well under half the usage of Opus. Reviews still run on Opus, and work Sonnet would struggle with goes to a stronger helper. Switch with /model sonnet.'
+  const DAY_ONE = 'Starting tip: most work runs as well on Sonnet at medium for well under half the usage of Opus. Reviews still run on Opus, and work Sonnet would struggle with goes to a stronger helper. Switch with /model sonnet.'
   const FRESH_INSTALL = { startDayOne: undefined }
 
   test(`day one: an Opus start with under 50 rated prompts shows the tip once, with Switch: /model sonnet and Not now (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
@@ -44,7 +44,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await ui.find({ type: 'Button', key: 'tip-switch' }))?.text, 'the button names the command').toBe('Switch: /model sonnet')
     await ui.unmount()
     expect(h.store.startDayOne, 'once per install: the store remembers').toBe(true)
-    expect(h.files[LOG_PATH] ?? '').toContain('day-one start tip shown: Sonnet 5.5 at medium')
+    expect(h.files[LOG_PATH] ?? '').toContain('day-one start tip shown: Sonnet at medium')
     expect(h.sent, 'rightsize changes no model').toEqual([])
     // The next session, and the one after: not again.
     await d.start(surface)
@@ -240,7 +240,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
     const r = await d.command('prices')
     expect(h.fetches).toBe(1)
-    expect(r.text ?? '').toContain('Sonnet 5.5 cache read: $0.2 → $0.1')
+    expect(r.text ?? '').toContain('Sonnet 5.6 cache read: $0.2 → $0.1')
     expect(h.backup, 'old file kept').toBe(OLD_PRICES)
     expect((JSON.parse(h.pricesFile) as { models: { sonnet: { cacheRead: number } } }).models.sonnet.cacheRead).toBe(0.1)
     expect(last(h.logs) ?? '').toContain('Prices updated')

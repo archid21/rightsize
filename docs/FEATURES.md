@@ -2,7 +2,7 @@
 
 Every rightsize feature: how it works and what it gives you.
 
-Current release: 0.17.1
+Current release: 0.17.2
 
 **Since** is the release that added the feature. `Unreleased` means it is on `main` but not in a release yet. Every setting, with its options: [SETTINGS.md](SETTINGS.md). Every rule and number: [HOW-IT-DECIDES.md](HOW-IT-DECIDES.md).
 
@@ -64,7 +64,7 @@ Current release: 0.17.1
 | Hints about whatsnext | When rightsize compacts where a handoff note would have done, one line on the band says what the note would have saved. Without whatsnext, it says to install it (only when the saving is at least $0.25, at most once in 30 days, and Don't show again sets Tips to off). With whatsnext installed but not set up in a git project, it says to run `whatsnext init` (once per project). | You hear about a cheaper way at the moment it would have helped, and not more than once. | 0.14 |
 | Idle breaks from earlier runs | On its first start, rightsize turns the last 30 days of your run log into idle breaks (how long you were away and whether you came back), so keep warm while it pays can judge from them straight away. It does this once. | Keep warm starts with your own record instead of a fixed plan. | 0.14 |
 | Model version prices | `prices.json` has a row for each older model version, kept current by the price check. A main chat on an older version is priced by its row; a version with no row pauses rightsize. | Costs and keep-warm choices stay right on Opus 4.8 and other older models. | 0.10.2 |
-| Fast mode prices | `prices.json` has fast mode's prices for each model that has it, kept current by the price check. rightsize takes Claude Code's `fastMode` setting as a first guess and checks each request's real cost to see whether it ran in fast mode. The main chat in fast mode is priced at fast rates in estimates, keep warm and the report. When fast mode turns on or off between prompts, the band says what reading the conversation again at the new speed costs. On a subscription, the report says fast mode spend comes from your usage credits. | Costs are right in fast mode, and a speed switch's hidden cost is shown before you pay it. | 0.14 |
+| Fast mode prices | `prices.json` has fast mode's prices for each model that has it, kept current by the price check. rightsize takes Claude Code's `fastMode` setting as a first guess and checks each request's real cost to see whether it ran in fast mode. On Opus 5.6 the setting is not a guess: the Anthropic API runs that model at standard speed. The main chat in fast mode is priced at fast rates in estimates, keep warm and the report. When fast mode turns on or off between prompts, the band says what reading the conversation again at the new speed costs. On a subscription, the report says fast mode spend comes from your usage credits. | Costs are right in fast mode, and a speed switch's hidden cost is shown before you pay it. | 0.14 |
 | Price check | Monthly, rightsize compares `prices.json` with Anthropic's pricing page and updates it. `/rightsize prices` checks now. | Costs stay current without a new release. | 0.4 |
 
 ## Seeing and controlling it

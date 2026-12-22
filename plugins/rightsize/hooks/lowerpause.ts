@@ -1,4 +1,4 @@
-import { MISS_MIN, PRIOR_N, RESEARCH_PRIORS, type Rates, type RouteOutcome, type Versions, currentVersion, missRate, todayVersion } from './misses'
+import { MISS_MIN, PRIOR_N, RESEARCH_PRIORS, type Rates, type RouteOutcome, type Versions, currentVersion, missRate, researchVersion } from './misses'
 
 // The lowering pause that recovers (ADR 0082). A route (a kind of work on a model) is judged on its last PAUSE_LAST
 // outcomes. When too many went wrong, lowering and hand-downs on it pause for a number of prompts of that work (the
@@ -38,7 +38,7 @@ export function pausesOf(v: unknown): Pauses {
 const tierOfKey = (key: string) => key.split(':')[1] ?? ''
 
 /** Whether a stored pause or probation is on the version its tier is on now: another version's is a clean slate (P-77). */
-export const pauseApplies = (p: RoutePause, key: string, current: Versions | undefined): boolean => (p.version ?? todayVersion(tierOfKey(key))) === currentVersion(current, tierOfKey(key))
+export const pauseApplies = (p: RoutePause, key: string, current: Versions | undefined): boolean => (p.version ?? researchVersion(tierOfKey(key))) === currentVersion(current, tierOfKey(key))
 
 /** The pauses that apply to the versions in use now; the others are left out. */
 export const livePauses = (pauses: Pauses, current: Versions | undefined): Pauses => Object.fromEntries(Object.entries(pauses).filter(([key, p]) => pauseApplies(p, key, current)))
@@ -115,8 +115,8 @@ export function pausedNow(pauses: Pauses, rates: Rates, line: number | null, cur
   if (line === null) return out
   for (const key of Object.keys(RESEARCH_PRIORS)) {
     const [type, tier] = key.split(':') as [string, string]
-    // The research was done on today's versions: a newer version has not been measured, so its prior pauses nothing (P-77).
-    if (currentVersion(current, tier) !== todayVersion(tier)) continue
+    // The research was done on one version of each family: another version has not been measured, so its prior pauses nothing (P-77).
+    if (currentVersion(current, tier) !== researchVersion(tier)) continue
     if ((rates[key]?.n ?? 0) < PRIOR_N && missRate(rates, type, tier, current) >= line) out[key] = UNTIL_LOGGED
   }
   for (const [key, p] of Object.entries(pauses)) if (p.left > 0 && pauseApplies(p, key, current)) out[key] = p.left

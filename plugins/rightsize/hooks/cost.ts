@@ -26,8 +26,6 @@ export const TASK_TYPES: readonly TaskType[] = [
   'other',
 ]
 export const TIER_NAME: Record<Tier, string> = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable' }
-// The API's default effort per model, used before the session's own level is seen.
-export const DEFAULT_LEVEL: Record<Tier, Level> = { haiku: 'medium', sonnet: 'high', opus: 'medium', fable: 'high' }
 
 export const isLevel = (v: unknown): v is Level => typeof v === 'string' && (LEVELS as readonly string[]).includes(v)
 export const isTier = (v: unknown): v is Tier => typeof v === 'string' && (TIERS as readonly string[]).includes(v)
@@ -49,7 +47,7 @@ export const tierOf = (model: string | null | undefined): Tier | undefined => {
 }
 
 /** The newest version of each family, the one prices.json prices (ADR 0032). The price check's page rows are named from it. */
-export const NEWEST: Record<Tier, readonly [number, number]> = { haiku: [5, 5], sonnet: [5, 5], opus: [5, 5], fable: [5, 2] }
+export const NEWEST: Record<Tier, readonly [number, number]> = { haiku: [5, 5], sonnet: [5, 6], opus: [5, 6], fable: [5, 2] }
 export const versionName = (t: Tier, [major, minor]: readonly [number, number]) => `${TIER_NAME[t]} ${major}${minor ? `.${minor}` : ''}`
 
 /** A model ID's family and version, or undefined when it names no version (`opus`, `sonnet[1m]`). Reads `claude-opus-4-8`,
@@ -71,10 +69,9 @@ export function modelVersion(model: string | null | undefined): { tier: Tier; v:
 /** The key of a version in prices.json's `versions`: `claude-opus-4-8`, `claude-opus-4` (ADR 0031). */
 export const versionKey = (t: Tier, [major, minor]: readonly [number, number]) => `claude-${t}-${major}${minor ? `-${minor}` : ''}`
 
-const isOlder = (t: Tier, v: readonly [number, number]) => {
-  const [nMajor, nMinor] = NEWEST[t]
-  return v[0] < nMajor || (v[0] === nMajor && v[1] < nMinor)
-}
+/** Whether version `a` came before version `b`. */
+export const versionBefore = (a: readonly [number, number], b: readonly [number, number]) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+const isOlder = (t: Tier, v: readonly [number, number]) => versionBefore(v, NEWEST[t])
 
 /** "Opus 4.8" when the model ID names a version older than NEWEST, else undefined. */
 export function olderModel(model: string | null | undefined): string | undefined {
@@ -86,6 +83,25 @@ export function olderModel(model: string | null | undefined): string | undefined
 export function olderKey(model: string | null | undefined): string | undefined {
   const mv = modelVersion(model)
   return mv && isOlder(mv.tier, mv.v) ? versionKey(mv.tier, mv.v) : undefined
+}
+
+/** The first version of each family that keeps the prompt cache when effort changes (Claude Code's docs, "Models that keep cached context when effort changes"). */
+const KEEPS_CACHE: Record<Tier, readonly [number, number]> = { haiku: [5, 5], sonnet: [5, 5], opus: [5, 5], fable: [5, 1] }
+
+/** True when the model rebuilds the whole conversation on an effort change. An ID with no version (`opus`) is its family's newest, which does not. */
+export function effortRebuilds(model: string | null | undefined): boolean {
+  const mv = modelVersion(model)
+  return mv !== undefined && versionBefore(mv.v, KEEPS_CACHE[mv.tier])
+}
+
+/** The first version of each family that Claude Code starts at medium effort. Older ones start at high, Opus 4.7 at xhigh (its docs, "The model's default effort"). */
+const MEDIUM_FROM: Record<Tier, readonly [number, number]> = { haiku: [5, 5], sonnet: [5, 5], opus: [5, 5], fable: [5, 2] }
+
+/** Claude Code's default effort for a model, used before the session's own level is seen. An ID that names no version of `tier` is its newest. */
+export function defaultLevel(tier: Tier, model?: string | null): Level {
+  const mv = modelVersion(model)
+  if (mv?.tier !== tier || !versionBefore(mv.v, MEDIUM_FROM[tier])) return 'medium'
+  return versionKey(tier, mv.v) === 'claude-opus-4-7' ? 'xhigh' : 'high'
 }
 
 // ---- Prices ----------------------------------------------------------------
@@ -103,9 +119,10 @@ export type Prices = Record<Tier, Price> & { versions?: Record<string, Price>; f
 /** Fast mode's input and output prices for one version, as the pricing page lists them. Its cache prices follow from input. */
 export type FastRow = { input: number; output: number }
 
-/** Fast mode's prices from the pricing page, checked 2026-11-14 (P-29); prices.json's `fast` overrides them. */
+/** Fast mode's prices from the pricing page, checked 2026-12-21 (P-29); prices.json's `fast` overrides them. */
 export const DEFAULT_FAST: Readonly<Record<string, FastRow>> = {
   'claude-fable-5-2': { input: 16, output: 80 },
+  'claude-opus-5-6': { input: 8, output: 40 },
   'claude-opus-5-5': { input: 8, output: 40 },
   'claude-opus-5': { input: 10, output: 50 },
   'claude-opus-4-8': { input: 10, output: 50 },
@@ -118,6 +135,12 @@ export function fastKey(model: string | null | undefined): string | undefined {
   const t = tierOf(model)
   return t ? versionKey(t, NEWEST[t]) : undefined
 }
+
+/** Versions with fast prices that only a cloud provider runs fast. On the Anthropic API, Claude Code shows fast mode ON for them and runs standard speed. */
+const FAST_CLOUD_ONLY: readonly string[] = ['claude-opus-5-6']
+
+/** False for a version the Anthropic API does not run in fast mode: the `fastMode` setting says nothing about it there. */
+export const fastOnApi = (model: string | null | undefined) => !FAST_CLOUD_ONLY.includes(fastKey(model) ?? '')
 
 /**
  * A version's fast-mode price from its standard price: fast input and output, and the cache prices at the same multiples of
@@ -134,7 +157,14 @@ export const fastSupported = (prices: Prices, model: string | null | undefined) 
   return k !== undefined && prices.fast?.[k] !== undefined
 }
 
-// Anthropic first-party prices from the pricing page, checked 2026-11-09;
+// The version before the newest, where Claude Code still starts sessions on it (Opus 5.5 on Enterprise plans and in fast mode,
+// both 5.5 models before Claude Code 2.1.354): priced here too, so a prices.json with no row for it never pauses rightsize.
+const DEFAULT_VERSIONS: Readonly<Record<string, Price>> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8, window: 1_000_000 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 4, window: 1_000_000 },
+}
+
+// Anthropic first-party prices from the pricing page, checked 2026-12-21;
 // prices.json beside the mod overrides them. cacheWrite is the 1-hour TTL (2x input),
 // the one Claude Code sessions usually write.
 export const DEFAULT_PRICES: Prices = {
@@ -142,6 +172,7 @@ export const DEFAULT_PRICES: Prices = {
   sonnet: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 4, window: 1_000_000 },
   opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8, window: 1_000_000 },
   fable: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 16, window: 1_000_000 },
+  versions: DEFAULT_VERSIONS,
 }
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback)
@@ -156,6 +187,7 @@ const withTtl = (p: Prices, ttl: Ttl): Prices => {
     const d = p[t]
     out[t] = { ...d, cacheWrite: d.input * k, ...(d.over100k ? { over100k: { ...d.over100k, cacheWrite: d.over100k.input * k } } : {}) }
   }
+  if (p.versions) out.versions = Object.fromEntries(Object.entries(p.versions).map(([key, d]) => [key, { ...d, cacheWrite: d.input * k }]))
   return out
 }
 
@@ -184,7 +216,7 @@ export function parsePrices(raw: string, ttl?: Ttl): Prices {
     json = JSON.parse(raw) as typeof json
   } catch {
     const base = ttl === '5m' ? withTtl(DEFAULT_PRICES, '5m') : DEFAULT_PRICES
-    return { ...base, fast: withFast(base, {}, {}) }
+    return { ...base, fast: withFast(base, base.versions ?? {}, {}) }
   }
   const writeKey = (ttl ?? (json.cacheTtl === '5m' ? '5m' : '1h')) === '5m' ? 'cacheWrite5m' : 'cacheWrite1h'
   const out = { ...DEFAULT_PRICES }
@@ -202,7 +234,7 @@ export function parsePrices(raw: string, ttl?: Ttl): Prices {
       ...(windowOf(m.window, d.window) !== undefined ? { window: windowOf(m.window, d.window) } : {}),
     }
   }
-  const versions: Record<string, Price> = {}
+  const versions: Record<string, Price> = { ...withTtl(DEFAULT_PRICES, writeKey === 'cacheWrite5m' ? '5m' : '1h').versions }
   for (const [key, m] of Object.entries((json as { versions?: Record<string, Record<string, unknown> | undefined> }).versions ?? {})) {
     const mv = modelVersion(key)
     if (!m || !mv || versionKey(mv.tier, mv.v) !== key) continue
@@ -216,7 +248,7 @@ export function parsePrices(raw: string, ttl?: Ttl): Prices {
   }
   const fileFast = (json as { fast?: Record<string, Record<string, unknown> | undefined> }).fast ?? {}
   const fast = withFast(out, versions, fileFast)
-  return { ...out, ...(Object.keys(versions).length ? { versions } : {}), ...(Object.keys(fast).length ? { fast } : {}) }
+  return { ...out, versions, ...(Object.keys(fast).length ? { fast } : {}) }
 }
 
 /**
@@ -472,7 +504,7 @@ export const CAL_FULL = 20
 export const SWITCH_KEY = 'cache:effort-switch'
 /**
  * The share assumed to miss before any switch is measured: none (ADR 0024). Anthropic's docs say an effort change
- * keeps the prompt cache on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 with the Claude API or a subscription
+ * keeps the prompt cache on Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.1 and later versions with the Claude API or a subscription
  * (Claude Code 2.1.260 or later), and every measured switch in the private bench kept it. A gateway, Bedrock, Google
  * Cloud's Agent Platform or an older model still rebuilds the conversation: there the person's own measured switches
  * raise the share (factor blends them in from the first one), so a switch is priced again after a few misses.
@@ -635,8 +667,8 @@ export type Situation = {
   /** The context window Claude Code reports for the session (its current model); absent when it did not say. See `fitsWindow`. */
   reportedWindow?: number
   prices: Prices
-  /** The main chat runs an older version (ADR 0031): an effort switch there rebuilds the conversation, so every switch is priced as a miss. */
-  older?: boolean
+  /** The main chat's model rebuilds the conversation on an effort change (`effortRebuilds`), so every switch is priced as a miss. */
+  rebuilds?: boolean
   /** Prices at the helpers' cache life (5 minutes unless Claude Code is told otherwise); `prices` when absent. */
   helperPrices?: Prices
   cal: Calibration
@@ -692,7 +724,7 @@ export function rawMainCost(r: Rating, s: Situation, level: Level) {
 export function switchCost(s: Situation, switches: number) {
   const p = atPrompt(s.prices[s.tier], s.context)
   const miss = dollars(p, { cacheWrite: s.context }) - dollars(p, { cacheRead: s.context })
-  return switches * (s.older ? 1 : switchMissShare(s.cal)) * miss
+  return switches * (s.rebuilds ? 1 : switchMissShare(s.cal)) * miss
 }
 
 /** The share of effort switches priced as a cache miss: the learned share, or none once enough measured switches have kept the cache. */

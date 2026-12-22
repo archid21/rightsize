@@ -1,6 +1,12 @@
 import { expect, test } from 'claude-code/testing'
 import type { RightsizeTaskType as TaskType } from '../types'
 import { SHORT_ROUTE_RUNS,
+  olderModel,
+  unpricedOlder,
+  priceOf,
+  effortRebuilds,
+  defaultLevel,
+  fastOnApi,
   CAL_FULL,
   DEFAULT_PRICES,
   DEFAULT_RULES,
@@ -227,8 +233,8 @@ test('an effort switch not yet measured is charged the prior share of a cache re
   expect(near(switchCost({ ...big, cal: freeSwitches }, 2), 0), 'measured to keep the cache: free').toBe(true)
   expect(near(switchCost({ ...big, cal: { [SWITCH_KEY]: { n: CAL_FULL, ratio: 1 } } }, 2), 2 * rewrite), 'measured to miss: the whole rewrite').toBe(true)
   // ADR 0031: an older model rebuilds the conversation on a switch, whatever the current models have measured.
-  expect(near(switchCost({ ...big, older: true }, 1), rewrite), 'an older model, nothing measured: a rewrite').toBe(true)
-  expect(near(switchCost({ ...big, older: true, cal: freeSwitches }, 2), 2 * rewrite), 'an older model, measured free elsewhere: still a rewrite').toBe(true)
+  expect(near(switchCost({ ...big, rebuilds: true }, 1), rewrite), 'an older model, nothing measured: a rewrite').toBe(true)
+  expect(near(switchCost({ ...big, rebuilds: true, cal: freeSwitches }, 2), 2 * rewrite), 'an older model, measured free elsewhere: still a rewrite').toBe(true)
 })
 
 test('a one-prompt lower on a long conversation is not blocked by the switch prior when nothing is measured', async () => {
@@ -454,7 +460,7 @@ test('the 0.9 bar stays for a priced switch, a moved bar and any Sonnet or Haiku
   // A priced switch (a measured cache miss, or an older model): the saving has to clear the cache it may cost.
   const miss = { [SWITCH_KEY]: { n: CAL_FULL, ratio: 1 } }
   expect(effortPlan(reread, { ...opus, ...big, cal: miss }, 'low'), 'priced switch').toMatchObject({ kind: 'none', why: 'lowering to low saves less than the cache it costs' })
-  expect(effortPlan(reread, { ...opus, ...big, cal: freeSwitches, older: true }, 'low'), 'an older model prices every switch').toMatchObject({ kind: 'none', why: 'lowering to low saves less than the cache it costs' })
+  expect(effortPlan(reread, { ...opus, ...big, cal: freeSwitches, rebuilds: true }, 'low'), 'an older model prices every switch').toMatchObject({ kind: 'none', why: 'lowering to low saves less than the cache it costs' })
   // Budget pacing only loosens the bar (0.97, 1): on a free Opus/Fable switch that is any saving, as the default. A stricter bar is kept.
   const s = { ...opus, ...big, cal: freeSwitches }
   const ratio = mainCost(reread, s, 'low', 1) / mainCost(reread, s, 'medium', 0)
@@ -1450,4 +1456,43 @@ test('extract and summarize from Fable go to a Sonnet helper, at any size; Haiku
     for (const type of ['lookup', 'search', 'bulk-edit'] as const) expect(to(work(type, 30), s), `${type} on ${s.tier}`).toBe('haiku')
     expect(to(work('feature', 3), s), 'other types keep the 20-step floor').toBe('effort')
   }
+})
+
+// ---- Opus 5.6 and Sonnet 5.6 are the newest; 5.5 stays in full use (ADR 0113) ----------------------------------
+
+test('5.5 has price rows of its own in the code: no prices.json, an empty one or an unreadable one never pauses it', async () => {
+  expect(olderModel('claude-opus-5-6'), 'the newest').toBeUndefined()
+  expect(olderModel('claude-sonnet-5-6[1m]'), 'the newest').toBeUndefined()
+  expect(olderModel('claude-opus-5-5')).toBe('Opus 5.5')
+  for (const raw of ['', '{}', 'not json']) {
+    const p = parsePrices(raw)
+    for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5-6', 'claude-sonnet-5-6']) expect(unpricedOlder(p, id), `${id} with ${JSON.stringify(raw)}`).toBe(false)
+    expect(priceOf(p, 'claude-opus-5-5')).toMatchObject({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8, window: 1_000_000 })
+    expect(priceOf(p, 'claude-sonnet-5-5')).toMatchObject({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 4, window: 1_000_000 })
+    expect(unpricedOlder(p, 'claude-opus-4-8'), 'an older one with no row still pauses').toBe(true)
+  }
+  for (const raw of ['{}', 'not json']) expect(priceOf(parsePrices(raw, '5m'), 'claude-opus-5-5')?.cacheWrite, '5-minute write: 1.25x input').toBe(5)
+  const own = parsePrices(JSON.stringify({ versions: { 'claude-opus-5-5': { input: 3, output: 15, cacheRead: 0.3, cacheWrite1h: 6 } } }), '1h')
+  expect(priceOf(own, 'claude-opus-5-5')?.input, 'the file\'s row stands over the default').toBe(3)
+  expect(priceOf(own, 'claude-sonnet-5-5')?.input, 'the other default stays').toBe(2)
+})
+
+test('an effort change rebuilds the conversation only on models before 5.5 (Fable before 5.1)', async () => {
+  for (const id of ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'opus', undefined]) expect(effortRebuilds(id), String(id)).toBe(false)
+  for (const id of ['claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5', 'claude-haiku-4-5', 'claude-fable-5']) expect(effortRebuilds(id), id).toBe(true)
+})
+
+test('the default effort is the one Claude Code starts each version at', async () => {
+  for (const [tier, id] of [['opus', 'claude-opus-5-6'], ['opus', 'claude-opus-5-5'], ['sonnet', 'claude-sonnet-5-6'], ['sonnet', 'claude-sonnet-5-5'], ['haiku', 'claude-haiku-5-5'], ['fable', 'claude-fable-5-2'], ['sonnet', 'sonnet'], ['fable', undefined]] as const) expect(defaultLevel(tier, id), String(id)).toBe('medium')
+  expect(defaultLevel('opus', 'claude-opus-4-7')).toBe('xhigh')
+  for (const [tier, id] of [['opus', 'claude-opus-5'], ['opus', 'claude-opus-4-8'], ['sonnet', 'claude-sonnet-5'], ['fable', 'claude-fable-5-1']] as const) expect(defaultLevel(tier, id), id).toBe('high')
+})
+
+test('Opus 5.6 has fast prices, but the Anthropic API does not run it in fast mode', async () => {
+  const p = parsePrices('{}')
+  expect(p.fast?.['claude-opus-5-6']).toMatchObject({ input: 8, output: 40 })
+  expect(p.fast?.['claude-opus-5-5'], 'priced from its own row').toMatchObject({ input: 8, output: 40, cacheRead: 0.4, cacheWrite: 16 })
+  expect(fastOnApi('claude-opus-5-6')).toBe(false)
+  expect(fastOnApi('opus'), 'the alias is Opus 5.6').toBe(false)
+  for (const id of ['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-2']) expect(fastOnApi(id), id).toBe(true)
 })

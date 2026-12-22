@@ -190,6 +190,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   for (const row of LOWERING_ROWS) {
     test(`pacing and the lowering threshold, hot: ${row.name} (${surface})`, { timeoutMs: 30000, options: row.stored }, async ($, on) => {
       const h = engine(on, { ...SONNET, store: { [CAL_STORE]: FREE_SWITCHES }, stored: row.stored })
+      h.settings.effortLevel = SONNET.effort // no step has run yet, so the level comes from the setting, not from Sonnet's default
       hot(h)
       const d = drive($, h)
       await d.start(surface)
@@ -554,7 +555,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(h.fetches, 'it used to check once at the start').toBe(0)
     expect(h.configSet, 'and to write the row back').toEqual([])
     // /rightsize prices is how to check now.
-    expect((await d.command('prices')).text ?? '').toContain('Sonnet 5.5 cache read')
+    expect((await d.command('prices')).text ?? '').toContain('Sonnet 5.6 cache read')
     expect(h.fetches).toBe(1)
   })
 

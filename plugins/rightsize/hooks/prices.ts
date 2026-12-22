@@ -108,7 +108,7 @@ const LABEL: Record<(typeof FIELDS)[number], string> = {
 const NAME = Object.fromEntries(TIERS.map(t => [t, versionName(t, NEWEST[t])])) as Record<Tier, string>
 const fmt = (v: unknown) => (typeof v === 'number' ? `$${v}` : 'unset')
 
-/** "Sonnet 5.5 cache read: $0.2 → $0.1", one line per price that differs. */
+/** "Sonnet 5.6 cache read: $0.2 → $0.1", one line per price that differs. */
 export function diffPrices(fileText: string, page: PageRows): string[] {
   let json: FileJson = {}
   try {

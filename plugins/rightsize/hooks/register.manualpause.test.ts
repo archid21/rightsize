@@ -181,8 +181,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 
   test(`an effort that moved only because the model changed to its default is not a step up (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
-    // Opus at medium is its default; Fable's default is high. Stepping down from Fable to Opus moves the default effort down, and
-    // from Opus to Fable up: the first is a step down in model and the second a step up in model, so only the second pauses.
+    // Fable at high, then Opus at medium: a step down in model. Back to Fable is a step up in model, so only the second pauses.
     const h = engine(on, session({ model: FABLE, effort: 'high' }))
     const d = drive($, h)
     await warm(d)
@@ -193,11 +192,25 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await d.step('t1')
     await d.complete('t1')
     expect(log(h)).not.toContain('paused')
-    // Back up to Fable: its default effort is high, above Opus's medium. The model step up pauses it; the effort is not the cause.
+    // Back up to Fable, at high again: the model step up pauses it; the effort is not the cause.
     pick(h, FABLE)
     h.effort = 'high'
     await d.submit(LOOKUP)
     expect((await band($)).text).toBe("Paused: you switched to Fable. Rightsize won't change the model or effort until you resume.")
+  })
+
+  test(`Opus at low to Sonnet at its default, medium, is not a step up in effort (${surface})`, { timeoutMs: 30000 }, async ($, on) => {
+    const h = engine(on, session({ model: OPUS_ID, effort: 'low' }))
+    const d = drive($, h)
+    await warm(d)
+    pick(h, SONNET)
+    h.effort = 'medium'
+    h.rating = NO_CHANGE
+    await d.submit(LOOKUP)
+    await d.step('t1')
+    await d.complete('t1')
+    expect(log(h)).not.toContain('the person raised effort')
+    expect(h.statuses).not.toContain('rightsize paused')
   })
 
   test(`rightsize's own review switch does not pause (${surface})`, { timeoutMs: 30000 }, async ($, on) => {

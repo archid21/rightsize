@@ -1,5 +1,5 @@
 import type { RightsizeTaskType as TaskType, RightsizeTier as Tier } from '../types'
-import { NEWEST, TASK_TYPES, TIERS, isLevel, isTaskType, isTier, modelVersion, versionKey } from './cost'
+import { TASK_TYPES, TIERS, isLevel, isTaskType, isTier, modelVersion, versionKey } from './cost'
 import type { RunLine } from './report'
 
 // How often the rater (Haiku) was wrong, scored against what happened. Each rated
@@ -42,21 +42,27 @@ export const RESEARCH_PRIORS: Readonly<Record<string, number>> = {
 
 export const missKey = (type: string, tier: string) => `${type}:${tier}`
 
-/** A route's research prior, or undefined: the research was done on today's versions, so a tier on another version has none (P-77). */
+/** A route's research prior, or undefined: a tier on another version than the research's has none (P-77). */
 const priorFor = (key: string, current?: Versions): number | undefined => {
   const tier = key.split(':')[1] ?? ''
-  return current !== undefined && currentVersion(current, tier) !== todayVersion(tier) ? undefined : RESEARCH_PRIORS[key]
+  return current !== undefined && currentVersion(current, tier) !== researchVersion(tier) ? undefined : RESEARCH_PRIORS[key]
 }
 
 // Model versions (P-77). Misses, pauses and probation belong to a model VERSION: a new version starts with a clean slate.
-/** The version each model family is on now, by version key (`claude-sonnet-5-5`); a family not listed is on today's (NEWEST). */
+/** The version each model family is on now, by version key (`claude-sonnet-5-6`); a family not listed has not been seen yet and stands on the research's. */
 export type Versions = Partial<Record<Tier, string>>
 
-/** The version key every family had when the research priors were made, and the one a log line with no `model` stands for. */
-export const todayVersion = (tier: string): string => (isTier(tier) ? versionKey(tier, NEWEST[tier]) : '')
+/**
+ * The versions rightsize's research ran on. They move only when the research is run again, not when a newer model comes out
+ * (ADR 0113): the priors, and the log lines from before lines carried a `model`, are these versions' results and no other's.
+ */
+export const RESEARCHED: Record<Tier, readonly [number, number]> = { haiku: [5, 5], sonnet: [5, 5], opus: [5, 5], fable: [5, 2] }
 
-/** The version `tier` is on now: the one in `current`, else today's. */
-export const currentVersion = (current: Versions | undefined, tier: string): string => (isTier(tier) ? current?.[tier] : undefined) ?? todayVersion(tier)
+/** The version key of `tier` the research priors are for, and the one a log line with no `model` stands for. */
+export const researchVersion = (tier: string): string => (isTier(tier) ? versionKey(tier, RESEARCHED[tier]) : '')
+
+/** The version `tier` is on now: the one in `current`, else the research's. */
+export const currentVersion = (current: Versions | undefined, tier: string): string => (isTier(tier) ? current?.[tier] : undefined) ?? researchVersion(tier)
 
 /** The version key a model ID names for `tier`, or undefined when it names none or another family. */
 export function versionOfModel(model: string | null | undefined, tier: string): string | undefined {
@@ -64,8 +70,8 @@ export function versionOfModel(model: string | null | undefined, tier: string): 
   return mv && mv.tier === tier ? versionKey(mv.tier, mv.v) : undefined
 }
 
-/** The version a run line's route ran on: its own `model` (a hand-down's helper, else the main chat), else today's ("unknown is current"). */
-const lineVersion = (l: RunLine, tier: string) => versionOfModel(l.model, tier) ?? todayVersion(tier)
+/** The version a run line's route ran on: its own `model` (a hand-down's helper, else the main chat), else the research's (a line from before P-77). */
+const lineVersion = (l: RunLine, tier: string) => versionOfModel(l.model, tier) ?? researchVersion(tier)
 
 // Unsure lowerings (P-83, ADR 0096): a prompt the rater was not sure of, planned as "lower effort", is lowered one level with its
 // own miss bucket, `unsure:${type}:${tier}`. Its run line carries `unsureTry`: 'lowered', or 'paused' when the bucket was paused
@@ -144,8 +150,8 @@ function counted(lines: readonly RunLine[], current?: Versions): Counted[] {
   // A correction counts once per run, and a verdict on that run stands over it.
   const corrected = new Map<string, Counted>()
   const taskOf = (l: RunLine, i: number) => l.task ?? l.id ?? `line ${i}`
-  // A check line names no model of its own: the versions it recorded, else today's.
-  const checkVersion = (l: RunLine, tier: Tier) => l.versions?.[tier] ?? todayVersion(tier)
+  // A check line names no model of its own: the versions it recorded, else the research's.
+  const checkVersion = (l: RunLine, tier: Tier) => l.versions?.[tier] ?? researchVersion(tier)
   const keep = (c: Counted) => current === undefined || c[4] === currentVersion(current, c[0].tier)
   lines.forEach((l, i) => {
     const kind = l.kind ?? 'run'

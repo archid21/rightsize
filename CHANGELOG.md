@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.2 (2026-12-21)
+## 0.17.2 (2026-12-22)
 
 - **Opus 5.6 and Sonnet 5.6 are the newest Opus and Sonnet.** `prices.json` was checked against the pricing page on 2026-12-21. The 5.5 models keep working as before: they have price rows of their own, also inside rightsize, so an older `prices.json` never pauses a 5.5 session.
 - **An effort change is free on every version that keeps the cache.** That is Opus, Sonnet and Haiku from 5.5 and Fable from 5.1. Before, any version older than the newest was priced as if a change rebuilt the conversation.
@@ -8,6 +8,7 @@
 - **The run log names the model a helper really ran on.** Before, a Sonnet 5.6 helper could be logged as Sonnet 5.5.
 - **Fast mode on Opus 5.6 is priced at standard rates.** Claude Code can show fast mode ON for Opus 5.6, but the Anthropic API runs it at standard speed. If your requests do cost the fast price, rightsize follows what they cost.
 - **Default effort levels match Claude Code.** Sonnet from 5.5 and Fable 5.2 start at medium, not high. Moving from Opus at low to Sonnet at its default no longer pauses rightsize as if you had raised effort.
+- **`claude plugin validate` passes on current Claude Code.** The types file no longer imports from another file, which newer versions refuse. No behavior changes.
 
 ## 0.17.1 (2026-12-04)
 

@@ -34,6 +34,9 @@ export type RightsizeAreaMode = 'auto' | 'ask' | 'off'
 /** When the band above the prompt shows (Band in /config). */
 export type RightsizeBandMode = 'when it acts' | 'always' | 'off'
 
+/** Where a learn run stands, for the band's top-left label. `tick` counts rated prompts. Declared here: this file may not import. */
+export type RightsizeLearnPhase = { at: 'running'; tick: number } | { at: 'done' | 'capped' | 'none' | 'stopped' }
+
 /** What the band above the prompt shows for the last rated prompt. */
 export type RightsizeBand = {
   /** The one line: what rightsize did, or that it changed nothing. */
@@ -132,7 +135,7 @@ declare module 'claude-code' {
       /** Counts changes in the /rightsize optimize checklist (a tick, an apply): the pane reads it while it draws. */
       optimize: number
       /** A learn-from-past-chats run's stage, shown in the band's top-left label; null when none shows. */
-      learnPhase: import('../hooks/seed').LearnPhase | null
+      learnPhase: RightsizeLearnPhase | null
       /** The tip the band's Tip row shows (ADR 0039), and for the star tip the repos it names; null when none. */
       tip: { id: string; repos?: string[] } | null
     }

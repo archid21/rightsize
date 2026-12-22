@@ -3,7 +3,7 @@
 // one (a subagent's included); its real cost is its replies' usage priced as the rest of rightsize prices it. register.tsx scans
 // the files, rates each task with the live rater and stores the results; `seedFrom` and `withSeed` turn them into calibration.
 
-import type { RightsizeLevel as Level, RightsizeTaskType as TaskType, RightsizeTier as Tier } from '../types'
+import type { RightsizeLearnPhase, RightsizeLevel as Level, RightsizeTaskType as TaskType, RightsizeTier as Tier } from '../types'
 import { type Calibration, type Prices, type Usage, CAL_WINDOW, SWITCH_KEY, contextOf, isLevel, mainKeys, tierOf, usageCost } from './cost'
 
 /** How far back the transcripts are read. */
@@ -233,8 +233,8 @@ export function learnedText(n: number, capped: boolean): string {
   return `Learned from ${n} past prompt${n === 1 ? '' : 's'}${capped ? ' (stopped at the cost limit)' : ''} · estimates now start from your own work.`
 }
 
-/** Where a learn run stands, for the band's top-left label. `tick` counts rated prompts. */
-export type LearnPhase = { at: 'running'; tick: number } | { at: 'done' | 'capped' | 'none' | 'stopped' }
+/** Where a learn run stands (the types contract declares it). */
+export type LearnPhase = RightsizeLearnPhase
 
 /** The band label's learning part: the dots move with each rated prompt, so dots that stop mean the run stopped. */
 export function learnLabel(p: LearnPhase): string {
